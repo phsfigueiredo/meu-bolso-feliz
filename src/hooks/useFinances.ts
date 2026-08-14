@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { Expense, Income, FamilyProfile, ExpenseType, ExpenseCategory, FinancialHealth } from '@/types/finance';
+import { Expense, Income, FamilyProfile, ExpenseType, ExpenseCategory, WishlistDebt, FinancialHealth } from '@/types/finance';
 import { storage as api } from '@/lib/storage';
 import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
@@ -10,6 +10,7 @@ export function useFinances() {
   const [profiles, setProfiles] = useState<FamilyProfile[]>([]);
   const [debtGroups, setDebtGroups] = useState<string[]>([]);
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
+  const [wishlistDebts, setWishlistDebts] = useState<WishlistDebt[]>([]);
 
   const [selectedProfileId, setSelectedProfileId] = useState<string | 'all'>('all');
   // Padrão: mês/ano corrente (a UI arranca já no período atual)
@@ -32,6 +33,7 @@ export function useFinances() {
       setExpenses(s.expenses);
       setDebtGroups(s.debtGroups);
       setCategories(s.categories ?? []);
+      setWishlistDebts(s.wishlistDebts ?? []);
       setLastSaved(s.lastSaved ? new Date(s.lastSaved) : null);
       setApiError(null);
       loadedOnceRef.current = true;
@@ -436,6 +438,44 @@ export function useFinances() {
     }
   }, [withErrorToast]);
 
+  // ---- Wishlist debts ----
+  const addWishlistDebt = useCallback(async (d: Omit<WishlistDebt, 'id' | 'createdAt'>) => {
+    const created = await withErrorToast(() => api.addWishlistDebt(d), 'adicionar dívida à lista');
+    if (created) setWishlistDebts((prev) => [...prev, created]);
+  }, [withErrorToast]);
+
+  const updateWishlistDebt = useCallback(async (d: WishlistDebt) => {
+    const updated = await withErrorToast(() => api.updateWishlistDebt(d), 'atualizar dívida');
+    if (updated) setWishlistDebts((prev) => prev.map((x) => (x.id === d.id ? updated : x)));
+  }, [withErrorToast]);
+
+  const deleteWishlistDebt = useCallback(async (id: string) => {
+    const snapshot = wishlistDebts.find((x) => x.id === id);
+    const ok = await withErrorToast(async () => { await api.deleteWishlistDebt(id); return true; }, 'remover dívida');
+    if (ok) {
+      setWishlistDebts((prev) => prev.filter((x) => x.id !== id));
+      if (snapshot) {
+        toast('Dívida removida', {
+          description: snapshot.name,
+          duration: 5000,
+          action: {
+            label: 'Desfazer',
+            onClick: async () => {
+              const restored = await withErrorToast(
+                () => api.addWishlistDebt({
+                  name: snapshot.name, amount: snapshot.amount, notes: snapshot.notes,
+                  priority: snapshot.priority, isPaid: snapshot.isPaid, targetDate: snapshot.targetDate,
+                }),
+                'restaurar dívida',
+              );
+              if (restored) setWishlistDebts((prev) => [...prev, restored]);
+            },
+          },
+        });
+      }
+    }
+  }, [wishlistDebts, withErrorToast]);
+
   const expenseCountByGroup = useMemo(() => {
     const counts: Record<string, number> = {};
     expenses.forEach((e) => {
@@ -566,6 +606,12 @@ export function useFinances() {
     addCategory,
     updateCategory,
     deleteCategory,
+
+    // Wishlist debts (dívidas antigas a quitar)
+    wishlistDebts,
+    addWishlistDebt,
+    updateWishlistDebt,
+    deleteWishlistDebt,
 
     // Copy
     hasDataInCurrentMonth,

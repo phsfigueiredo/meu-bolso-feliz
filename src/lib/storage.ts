@@ -15,7 +15,7 @@ import { api, type FullState } from './api';
 import { localApi } from './localStorage';
 import { supabaseApi } from './supabaseStorage';
 import { isSupabaseConfigured } from './supabase';
-import type { Expense, Income, FamilyProfile, ExpenseCategory } from '@/types/finance';
+import type { Expense, Income, FamilyProfile, ExpenseCategory, WishlistDebt } from '@/types/finance';
 
 type Backend = 'supabase' | 'api' | 'local';
 
@@ -115,6 +115,25 @@ export const storage = {
     ),
   deleteCategory: (name: string) =>
     pick(() => supabaseApi.deleteCategory(name), () => api.deleteCategory(name), () => localApi.deleteCategory(name)),
+
+  addWishlistDebt: (d: Omit<WishlistDebt, 'id' | 'createdAt'>) =>
+    pick(
+      () => supabaseApi.addWishlistDebt(d),
+      () => api.addWishlistDebt(d),
+      () => localApi.addWishlistDebt(d),
+    ),
+  updateWishlistDebt: (d: WishlistDebt) =>
+    pick(
+      () => supabaseApi.updateWishlistDebt(d),
+      () => api.updateWishlistDebt(d),
+      () => localApi.updateWishlistDebt(d),
+    ),
+  deleteWishlistDebt: (id: string) =>
+    pick(
+      () => supabaseApi.deleteWishlistDebt(id),
+      () => api.deleteWishlistDebt(id),
+      () => localApi.deleteWishlistDebt(id),
+    ),
 
   // Só disponíveis no modo local (fallback estático)
   resetFromSeed: () => localApi.wipe(),

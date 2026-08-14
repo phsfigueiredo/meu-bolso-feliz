@@ -6,7 +6,7 @@
  * elas sem se preocupar com o transporte.
  */
 import { get, set } from 'idb-keyval';
-import type { Expense, Income, FamilyProfile, ExpenseCategory } from '@/types/finance';
+import type { Expense, Income, FamilyProfile, ExpenseCategory, WishlistDebt } from '@/types/finance';
 import type { FullState } from './api';
 
 const KEY = 'meu-bolso-feliz:state';
@@ -14,6 +14,7 @@ const KEY = 'meu-bolso-feliz:state';
 interface StateShape extends FullState {
   version: number;
   categories: ExpenseCategory[];
+  wishlistDebts: WishlistDebt[];
 }
 
 const empty = (): StateShape => ({
@@ -23,6 +24,7 @@ const empty = (): StateShape => ({
   expenses: [],
   debtGroups: [],
   categories: [],
+  wishlistDebts: [],
   lastSaved: null,
 });
 
@@ -88,8 +90,37 @@ export const localApi = {
       expenses: s.expenses,
       debtGroups: s.debtGroups,
       categories: s.categories ?? [],
+      wishlistDebts: s.wishlistDebts ?? [],
       lastSaved: s.lastSaved,
     };
+  },
+
+  async addWishlistDebt(d: Omit<WishlistDebt, 'id' | 'createdAt'>): Promise<WishlistDebt> {
+    const s = await load();
+    const created: WishlistDebt = {
+      ...d,
+      id: newId('wish'),
+      createdAt: new Date().toISOString(),
+    };
+    await commit({ ...s, wishlistDebts: [...(s.wishlistDebts ?? []), created] });
+    return created;
+  },
+
+  async updateWishlistDebt(d: WishlistDebt): Promise<WishlistDebt> {
+    const s = await load();
+    await commit({
+      ...s,
+      wishlistDebts: (s.wishlistDebts ?? []).map((x) => (x.id === d.id ? d : x)),
+    });
+    return d;
+  },
+
+  async deleteWishlistDebt(id: string): Promise<void> {
+    const s = await load();
+    await commit({
+      ...s,
+      wishlistDebts: (s.wishlistDebts ?? []).filter((x) => x.id !== id),
+    });
   },
 
   async addCategory(cat: ExpenseCategory): Promise<ExpenseCategory> {

@@ -40,6 +40,18 @@ export interface ExpenseCategory {
   icon?: string;
 }
 
+/** Wishlist de dívidas antigas que o usuário quer quitar um dia. */
+export interface WishlistDebt {
+  id: string;
+  name: string;
+  amount: number;
+  notes?: string;
+  priority: 1 | 2 | 3 | 4 | 5; // 1 = alta prioridade, 5 = baixa
+  isPaid: boolean;
+  targetDate?: string; // 'YYYY-MM'
+  createdAt: string;
+}
+
 // Ordem dos dias de pagamento (primeiro pagamento do mês é dia 30)
 export const dueDayOrder: (15 | 20 | 30)[] = [30, 15, 20];
 

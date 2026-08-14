@@ -1,4 +1,4 @@
-import type { Expense, Income, FamilyProfile, ExpenseCategory } from '@/types/finance';
+import type { Expense, Income, FamilyProfile, ExpenseCategory, WishlistDebt } from '@/types/finance';
 
 const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3001';
@@ -26,6 +26,7 @@ export interface FullState {
   expenses: Expense[];
   debtGroups: string[];
   categories?: ExpenseCategory[];
+  wishlistDebts?: WishlistDebt[];
   lastSaved: string | null;
 }
 
@@ -93,6 +94,16 @@ export const api = {
       '/api/replicate-previous-month',
       { method: 'POST', body: JSON.stringify({ month, year, profileId }) },
     ),
+
+  // ---- Wishlist debts (dívidas antigas a quitar) ----
+  addWishlistDebt: (d: Omit<WishlistDebt, 'id' | 'createdAt'>) =>
+    req<WishlistDebt>('/api/wishlist-debts', { method: 'POST', body: JSON.stringify(d) }),
+  updateWishlistDebt: (d: WishlistDebt) =>
+    req<WishlistDebt>(`/api/wishlist-debts/${encodeURIComponent(d.id)}`, {
+      method: 'PUT', body: JSON.stringify(d),
+    }),
+  deleteWishlistDebt: (id: string) =>
+    req<void>(`/api/wishlist-debts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
 
 export const isApiOnline = async (): Promise<boolean> => {

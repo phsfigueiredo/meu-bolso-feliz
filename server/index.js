@@ -24,9 +24,11 @@ app.get('/api/state', (_req, res) => {
   const debtGroups = db.prepare('SELECT name FROM debt_groups ORDER BY name').all().map(r => r.name);
   const categories = db.prepare('SELECT name, color, icon FROM expense_categories ORDER BY name').all()
     .map(r => ({ name: r.name, color: r.color, icon: r.icon ?? undefined }));
+  const wishlistDebts = db.prepare('SELECT * FROM wishlist_debts ORDER BY is_paid, priority, amount DESC').all()
+    .map(rowToWishlist);
   const lastSaveRow = db.prepare("SELECT value FROM meta WHERE key='last_save'").get();
   res.json({
-    profiles, incomes, expenses, debtGroups, categories,
+    profiles, incomes, expenses, debtGroups, categories, wishlistDebts,
     lastSaved: lastSaveRow?.value ?? null,
   });
 });
@@ -68,6 +70,49 @@ app.delete('/api/categories/:name', (req, res) => {
     db.prepare('UPDATE expenses SET category=NULL WHERE category=?').run(req.params.name);
     db.prepare('DELETE FROM expense_categories WHERE name=?').run(req.params.name);
   });
+  res.status(204).end();
+});
+
+// ---- Wishlist debts ----
+function rowToWishlist(r) {
+  if (!r) return null;
+  return {
+    id: r.id, name: r.name, amount: Number(r.amount),
+    notes: r.notes ?? undefined,
+    priority: r.priority,
+    isPaid: !!r.is_paid,
+    targetDate: r.target_date ?? undefined,
+    createdAt: r.created_at,
+  };
+}
+
+app.post('/api/wishlist-debts', (req, res) => {
+  const b = req.body || {};
+  if (!b.name || b.amount == null) return res.status(400).json({ error: 'name and amount required' });
+  const id = b.id ?? `wish-${Date.now()}`;
+  const createdAt = b.createdAt ?? new Date().toISOString();
+  db.prepare(`
+    INSERT INTO wishlist_debts (id,name,amount,notes,priority,is_paid,target_date,created_at)
+    VALUES (?,?,?,?,?,?,?,?)
+  `).run(id, b.name, Number(b.amount), b.notes ?? null, Number(b.priority ?? 3),
+         b.isPaid ? 1 : 0, b.targetDate ?? null, createdAt);
+  res.status(201).json(rowToWishlist(db.prepare('SELECT * FROM wishlist_debts WHERE id=?').get(id)));
+});
+
+app.put('/api/wishlist-debts/:id', (req, res) => {
+  const b = req.body || {};
+  const info = db.prepare(`
+    UPDATE wishlist_debts SET name=?, amount=?, notes=?, priority=?, is_paid=?, target_date=?
+    WHERE id=?
+  `).run(b.name, Number(b.amount), b.notes ?? null, Number(b.priority ?? 3),
+         b.isPaid ? 1 : 0, b.targetDate ?? null, req.params.id);
+  if (info.changes === 0) return res.status(404).json({ error: 'not found' });
+  res.json(rowToWishlist(db.prepare('SELECT * FROM wishlist_debts WHERE id=?').get(req.params.id)));
+});
+
+app.delete('/api/wishlist-debts/:id', (req, res) => {
+  const info = db.prepare('DELETE FROM wishlist_debts WHERE id=?').run(req.params.id);
+  if (info.changes === 0) return res.status(404).json({ error: 'not found' });
   res.status(204).end();
 });
 

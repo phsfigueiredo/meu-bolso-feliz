@@ -71,6 +71,17 @@ db.exec(`
     icon  TEXT
   );
 
+  CREATE TABLE IF NOT EXISTS wishlist_debts (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    amount      REAL NOT NULL CHECK (amount >= 0),
+    notes       TEXT,
+    priority    INTEGER NOT NULL DEFAULT 3 CHECK (priority BETWEEN 1 AND 5),
+    is_paid     INTEGER NOT NULL DEFAULT 0,
+    target_date TEXT,
+    created_at  TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

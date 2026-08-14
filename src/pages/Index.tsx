@@ -13,9 +13,9 @@ import { FinancialHealthCard } from '@/components/FinancialHealthCard';
 import { DebtEndingsCard } from '@/components/DebtEndingsCard';
 import { ExpenseDueDateFilter, DueDateFilter } from '@/components/ExpenseDueDateFilter';
 import { ExpenseAlerts } from '@/components/ExpenseAlerts';
-import { CopyFromPreviousMonth } from '@/components/CopyFromPreviousMonth';
 import { ReplicatePreviousMonth } from '@/components/ReplicatePreviousMonth';
 import { MonthProgressBar } from '@/components/MonthProgressBar';
+import { WishlistDebtsCard } from '@/components/WishlistDebtsCard';
 import { EditExpenseDialog } from '@/components/EditExpenseDialog';
 import { EditIncomeDialog } from '@/components/EditIncomeDialog';
 import { DebtGroupManager } from '@/components/DebtGroupManager';
@@ -79,9 +79,7 @@ const IndexContent = () => {
     addProfile,
     deleteProfile,
     countsByProfile,
-    hasDataInCurrentMonth,
     hasPreviousMonthData,
-    copyFromPreviousMonth,
     replicateFromPreviousMonth,
     debtGroups,
     addDebtGroup,
@@ -92,6 +90,10 @@ const IndexContent = () => {
     addCategory,
     updateCategory,
     deleteCategory,
+    wishlistDebts,
+    addWishlistDebt,
+    updateWishlistDebt,
+    deleteWishlistDebt,
     saveData,
     isSaving,
     lastSaved,
@@ -186,11 +188,6 @@ const IndexContent = () => {
 
         {/* Ações do mês anterior */}
         <div className="flex flex-wrap items-center gap-2">
-          <CopyFromPreviousMonth
-            hasDataInCurrentMonth={hasDataInCurrentMonth}
-            hasPreviousMonthData={hasPreviousMonthData}
-            onCopy={copyFromPreviousMonth}
-          />
           <ReplicatePreviousMonth
             hasPreviousMonthData={hasPreviousMonthData}
             onReplicate={replicateFromPreviousMonth}
@@ -241,6 +238,7 @@ const IndexContent = () => {
               balance={balance}
               expensesByType={expensesByType}
               totalByDueDay={totalByDueDay}
+              wishlistDebts={wishlistDebts}
             />
           </TabsContent>
 
@@ -304,6 +302,12 @@ const IndexContent = () => {
               />
               <DebtEndingsCard debts={upcomingDebtEndings} profiles={profiles} />
             </div>
+            <WishlistDebtsCard
+              debts={wishlistDebts}
+              onAdd={addWishlistDebt}
+              onUpdate={updateWishlistDebt}
+              onDelete={deleteWishlistDebt}
+            />
           </TabsContent>
         </Tabs>
       </main>

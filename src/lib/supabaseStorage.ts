@@ -6,7 +6,7 @@
  * auth.uid()). O `user_id` é preenchido pelo DEFAULT auth.uid() no insert.
  */
 import { supabase } from './supabase';
-import type { Expense, Income, FamilyProfile, ExpenseCategory } from '@/types/finance';
+import type { Expense, Income, FamilyProfile, ExpenseCategory, WishlistDebt } from '@/types/finance';
 import type { FullState } from './api';
 
 function client() {
@@ -134,12 +134,15 @@ export const supabaseApi = {
 
   async getState(): Promise<FullState> {
     const c = client();
-    const [profiles, incomes, expenses, groups, cats] = await Promise.all([
+    const [profiles, incomes, expenses, groups, cats, wishlist] = await Promise.all([
       c.from('profiles').select('*').order('name'),
       c.from('incomes').select('*'),
       c.from('expenses').select('*').order('year').order('month'),
       c.from('debt_groups').select('name').order('name'),
       c.from('expense_categories').select('name, color, icon').order('name'),
+      c.from('wishlist_debts')
+        .select('id, name, amount, notes, priority, is_paid, target_date, created_at')
+        .order('is_paid').order('priority').order('amount', { ascending: false }),
     ]);
     return {
       profiles: throwIfError(profiles as { data: ProfileRow[]; error: unknown }).map(toProfile),
@@ -147,8 +150,55 @@ export const supabaseApi = {
       expenses: throwIfError(expenses as { data: ExpenseRow[]; error: unknown }).map(toExpense),
       debtGroups: throwIfError(groups as { data: { name: string }[]; error: unknown }).map(g => g.name),
       categories: throwIfError(cats as { data: ExpenseCategory[]; error: unknown }),
+      wishlistDebts: throwIfError(wishlist as { data: Array<{ id: string; name: string; amount: number; notes: string | null; priority: number; is_paid: boolean; target_date: string | null; created_at: string }>; error: unknown })
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          amount: Number(r.amount),
+          notes: r.notes ?? undefined,
+          priority: r.priority as 1 | 2 | 3 | 4 | 5,
+          isPaid: r.is_paid,
+          targetDate: r.target_date ?? undefined,
+          createdAt: r.created_at,
+        })),
       lastSaved: null,
     };
+  },
+
+  async addWishlistDebt(d: Omit<WishlistDebt, 'id' | 'createdAt'>): Promise<WishlistDebt> {
+    const id = newId('wish');
+    const { data, error } = await client().from('wishlist_debts').insert({
+      id, name: d.name, amount: d.amount, notes: d.notes ?? null,
+      priority: d.priority, is_paid: d.isPaid ?? false,
+      target_date: d.targetDate ?? null,
+    }).select().single();
+    if (error) throw new Error(error.message);
+    const r = data as { id: string; name: string; amount: number; notes: string | null; priority: number; is_paid: boolean; target_date: string | null; created_at: string };
+    return {
+      id: r.id, name: r.name, amount: Number(r.amount),
+      notes: r.notes ?? undefined, priority: r.priority as 1 | 2 | 3 | 4 | 5,
+      isPaid: r.is_paid, targetDate: r.target_date ?? undefined, createdAt: r.created_at,
+    };
+  },
+
+  async updateWishlistDebt(d: WishlistDebt): Promise<WishlistDebt> {
+    const { data, error } = await client().from('wishlist_debts').update({
+      name: d.name, amount: d.amount, notes: d.notes ?? null,
+      priority: d.priority, is_paid: d.isPaid,
+      target_date: d.targetDate ?? null,
+    }).eq('id', d.id).select().single();
+    if (error) throw new Error(error.message);
+    const r = data as { id: string; name: string; amount: number; notes: string | null; priority: number; is_paid: boolean; target_date: string | null; created_at: string };
+    return {
+      id: r.id, name: r.name, amount: Number(r.amount),
+      notes: r.notes ?? undefined, priority: r.priority as 1 | 2 | 3 | 4 | 5,
+      isPaid: r.is_paid, targetDate: r.target_date ?? undefined, createdAt: r.created_at,
+    };
+  },
+
+  async deleteWishlistDebt(id: string): Promise<void> {
+    const { error } = await client().from('wishlist_debts').delete().eq('id', id);
+    if (error) throw new Error(error.message);
   },
 
   async addCategory(cat: ExpenseCategory): Promise<ExpenseCategory> {
@@ -318,23 +368,32 @@ export const supabaseApi = {
     const [{ data: expensesPrev }, { data: incomesPrev }] = await Promise.all([expensesQ, incomesQ]);
 
     const now = new Date().toISOString();
-    const newExpenses = (expensesPrev ?? []).map((e: ExpenseRow) => ({
-      ...e,
-      id: newId('exp'),
-      month, year,
-      status: 'nao_pago' as const,
-      total_paid: 0,
-      total_remaining: e.amount,
-      created_at: now,
-      user_id: undefined,
-    }));
-    const newIncomes = (incomesPrev ?? []).map((i: IncomeRow) => ({
-      ...i,
-      id: newId('income'),
-      month, year,
-      created_at: now,
-      user_id: undefined,
-    }));
+    const newExpenses = (expensesPrev ?? []).map((raw) => {
+      // Retira user_id explicitamente — se deixar, RLS bloqueia porque o
+      // valor vem do SELECT (que já é do dono) mas o INSERT precisa que ele
+      // corresponda a auth.uid(); mais seguro deixar o DEFAULT preencher.
+      const e = raw as ExpenseRow & { user_id?: string };
+      const { user_id: _uid, ...rest } = e;
+      return {
+        ...rest,
+        id: newId('exp'),
+        month, year,
+        status: 'nao_pago' as const,
+        total_paid: 0,
+        total_remaining: e.amount,
+        created_at: now,
+      };
+    });
+    const newIncomes = (incomesPrev ?? []).map((raw) => {
+      const i = raw as IncomeRow & { user_id?: string };
+      const { user_id: _uid, ...rest } = i;
+      return {
+        ...rest,
+        id: newId('income'),
+        month, year,
+        created_at: now,
+      };
+    });
 
     if (newExpenses.length) {
       const { error } = await c.from('expenses').insert(newExpenses);
@@ -361,17 +420,18 @@ export const supabaseApi = {
     const now = new Date().toISOString();
     let inserted = 0;
     let skipped = 0;
-    const rows: Partial<ExpenseRow>[] = [];
+    const rows: Array<Record<string, unknown>> = [];
 
-    for (const e of source ?? []) {
-      const row = e as ExpenseRow;
+    for (const raw of source ?? []) {
+      const row = raw as ExpenseRow & { user_id?: string };
       let current = row.current_installment;
       if (row.payment_type === 'parcelado' && current != null && row.total_installments != null) {
         if (current >= row.total_installments) { skipped++; continue; }
         current = current + 1;
       }
+      const { user_id: _uid, ...rest } = row;
       rows.push({
-        ...row,
+        ...rest,
         id: newId('exp'),
         month, year,
         status: 'nao_pago',
@@ -379,9 +439,6 @@ export const supabaseApi = {
         total_remaining: row.amount,
         created_at: now,
         current_installment: current,
-        // não copia user_id — RLS/DEFAULT preenche
-        // @ts-expect-error - user_id não faz parte da nossa row modelada
-        user_id: undefined,
       });
       inserted++;
     }

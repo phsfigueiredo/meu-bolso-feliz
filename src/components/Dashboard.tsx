@@ -1,7 +1,7 @@
 import { StatCard } from './StatCard';
 import { ExpensesByTypeChart } from './charts/ExpensesByTypeChart';
 import { ExpensesByDueDayChart } from './charts/ExpensesByDueDayChart';
-import { ExpenseType } from '@/types/finance';
+import { ExpenseType, WishlistDebt } from '@/types/finance';
 import {
   Wallet,
   TrendingUp,
@@ -9,7 +9,9 @@ import {
   AlertCircle,
   CheckCircle,
   PiggyBank,
+  Target,
 } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 interface DashboardProps {
   totalIncome: number;
@@ -20,6 +22,7 @@ interface DashboardProps {
   balance: number;
   expensesByType: Record<ExpenseType, number>;
   totalByDueDay: Record<15 | 20 | 30, number>;
+  wishlistDebts?: WishlistDebt[];
 }
 
 export function Dashboard({
@@ -31,7 +34,13 @@ export function Dashboard({
   balance,
   expensesByType,
   totalByDueDay,
+  wishlistDebts = [],
 }: DashboardProps) {
+  const openWishlist = wishlistDebts.filter((d) => !d.isPaid);
+  const wishlistOpenTotal = openWishlist.reduce((s, d) => s + d.amount, 0);
+  const wishlistPaidTotal = wishlistDebts.filter((d) => d.isPaid).reduce((s, d) => s + d.amount, 0);
+  const wishlistTotal = wishlistOpenTotal + wishlistPaidTotal;
+  const wishlistProgress = wishlistTotal > 0 ? (wishlistPaidTotal / wishlistTotal) * 100 : 0;
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('pt-BR', {
       style: 'currency',
@@ -104,6 +113,47 @@ export function Dashboard({
           icon={TrendingUp}
         />
       </div>
+
+      {/* Wishlist debts summary */}
+      {wishlistDebts.length > 0 && (
+        <div className="rounded-xl border bg-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Target className="h-4 w-4 text-primary" />
+              <h3 className="font-semibold text-sm sm:text-base">Sonhos de quitação</h3>
+            </div>
+            <span className="text-xs text-muted-foreground">
+              {openWishlist.length} pendente{openWishlist.length !== 1 ? 's' : ''}
+              {wishlistDebts.length - openWishlist.length > 0 &&
+                ` • ${wishlistDebts.length - openWishlist.length} quitada${wishlistDebts.length - openWishlist.length !== 1 ? 's' : ''}`}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 text-xs sm:text-sm">
+            <div>
+              <p className="text-muted-foreground">A quitar</p>
+              <p className="font-bold text-base sm:text-lg">{formatCurrency(wishlistOpenTotal)}</p>
+            </div>
+            <div>
+              <p className="text-muted-foreground">Já quitado</p>
+              <p className={cn('font-bold text-base sm:text-lg', wishlistPaidTotal > 0 && 'text-success')}>
+                {formatCurrency(wishlistPaidTotal)}
+              </p>
+            </div>
+            <div className="col-span-2 sm:col-span-1">
+              <p className="text-muted-foreground">Progresso</p>
+              <p className="font-bold text-base sm:text-lg">{wishlistProgress.toFixed(0)}%</p>
+            </div>
+          </div>
+          {wishlistTotal > 0 && (
+            <div className="h-2 rounded-full bg-muted overflow-hidden">
+              <div
+                className="h-full bg-emerald-500 transition-all duration-500"
+                style={{ width: `${Math.min(wishlistProgress, 100)}%` }}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Charts */}
       <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
