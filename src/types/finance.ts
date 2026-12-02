@@ -6,7 +6,7 @@ export type ExpenseType =
   | 'escola' 
   | 'outros';
 
-export type PaymentType = 'recorrente' | 'parcelado';
+export type PaymentType = 'recorrente' | 'parcelado' | 'unico';
 
 export type PaymentStatus = 'pago' | 'nao_pago';
 
@@ -40,7 +40,18 @@ export interface ExpenseCategory {
   icon?: string;
 }
 
-/** Wishlist de dívidas antigas que o usuário quer quitar um dia. */
+export const defaultDebtGroupColor = '#3b82f6';
+
+export interface WishlistPurchase {
+  id: string;
+  name: string;
+  amount: number;
+  month: number;
+  year: number;
+  isPurchased: boolean;
+  createdAt: string;
+}
+
 export interface WishlistDebt {
   id: string;
   name: string;
@@ -68,6 +79,7 @@ export interface Income {
   name: string;
   type: IncomeType;
   amount: number;
+  paymentDay: 15 | 20 | 30;
   isRecurrent: boolean;
   profileId: string;
   month: number;
@@ -103,6 +115,10 @@ export interface FinancialHealth {
   savingsRate: number;
   debtToIncomeRatio: number;
   emergencyFundMonths: number;
+  incomeReceived: number;
+  paidExpenses: number;
+  overdueExpenses: number;
+  balanceAfterDue: number;
 }
 
 export const expenseTypeLabels: Record<ExpenseType, string> = {

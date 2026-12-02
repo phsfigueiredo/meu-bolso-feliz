@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Plus, Folder } from 'lucide-react';
-import { Expense, ExpenseType, PaymentType, PaymentMethod, FamilyProfile, ExpenseCategory, expenseTypeLabels, paymentMethodLabels, dueDayOrder, dueDayLabels } from '@/types/finance';
+import { Expense, PaymentType, PaymentMethod, FamilyProfile, ExpenseCategory, paymentMethodLabels, dueDayOrder, dueDayLabels } from '@/types/finance';
 
 interface AddExpenseDialogProps {
   profiles: FamilyProfile[];
@@ -19,7 +19,6 @@ interface AddExpenseDialogProps {
 export function AddExpenseDialog({ profiles, selectedMonth, selectedYear, debtGroups = [], categories = [], onAdd }: AddExpenseDialogProps) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
-  const [type, setType] = useState<ExpenseType>('outros');
   const [amount, setAmount] = useState('');
   const [dueDay, setDueDay] = useState<'15' | '20' | '30'>('30');
   const [paymentType, setPaymentType] = useState<PaymentType>('recorrente');
@@ -30,7 +29,6 @@ export function AddExpenseDialog({ profiles, selectedMonth, selectedYear, debtGr
   const [endDate, setEndDate] = useState('');
   const [groupName, setGroupName] = useState('');
   const [category, setCategory] = useState('');
-  const [repeatMonths, setRepeatMonths] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,49 +37,30 @@ export function AddExpenseDialog({ profiles, selectedMonth, selectedYear, debtGr
 
     if (!name || isNaN(parsedAmount) || !profileId) return;
 
-    // repeatMonths = quantos MESES ADICIONAIS além do atual.
-    // Ex: 2 → cria a despesa em selectedMonth + em (selectedMonth+1) + (selectedMonth+2)
-    const extra = Math.max(0, parseInt(repeatMonths) || 0);
-    const baseInstallment = paymentType === 'parcelado' ? (parseInt(currentInstallment) || 1) : undefined;
-    const totalInst = paymentType === 'parcelado' ? (parseInt(totalInstallments) || 12) : undefined;
-
-    for (let offset = 0; offset <= extra; offset++) {
-      // Deslocamento mês/ano para propagar
-      let m = selectedMonth + offset;
-      let y = selectedYear;
-      while (m > 12) { m -= 12; y += 1; }
-
-      // Se parcelado, incrementa parcela em cada cópia
-      const currentInst = baseInstallment !== undefined ? baseInstallment + offset : undefined;
-      if (paymentType === 'parcelado' && totalInst !== undefined && currentInst !== undefined && currentInst > totalInst) {
-        // ultrapassa o total de parcelas → não cria mais
-        break;
-      }
-
-      const expense: Omit<Expense, 'id' | 'createdAt'> = {
-        name,
-        type,
-        amount: parsedAmount,
-        dueDay: parseInt(dueDay) as 15 | 20 | 30,
-        paymentType,
-        paymentMethod,
-        status: 'nao_pago',
-        totalPaid: 0,
-        totalRemaining: parsedAmount,
-        profileId,
-        month: m,
-        year: y,
-        groupName: groupName || undefined,
-        category: category || undefined,
-        ...(paymentType === 'parcelado' && {
-          currentInstallment: currentInst,
-          totalInstallments: totalInst,
-          endDate: endDate || undefined,
-        }),
-      };
-
-      onAdd(expense);
-    }
+    const currentInstallmentValue = paymentType === 'parcelado' ? (parseInt(currentInstallment) || 1) : undefined;
+    const totalInstallmentsValue = paymentType === 'parcelado' ? (parseInt(totalInstallments) || 12) : undefined;
+    const expense: Omit<Expense, 'id' | 'createdAt'> = {
+      name,
+      type: 'outros',
+      amount: parsedAmount,
+      dueDay: parseInt(dueDay) as 15 | 20 | 30,
+      paymentType,
+      paymentMethod,
+      status: 'nao_pago',
+      totalPaid: 0,
+      totalRemaining: parsedAmount,
+      profileId,
+      month: selectedMonth,
+      year: selectedYear,
+      groupName: groupName || undefined,
+      category: category || undefined,
+      ...(paymentType === 'parcelado' && {
+        currentInstallment: currentInstallmentValue,
+        totalInstallments: totalInstallmentsValue,
+        endDate: endDate || undefined,
+      }),
+    };
+    onAdd(expense);
 
     setOpen(false);
     resetForm();
@@ -89,7 +68,6 @@ export function AddExpenseDialog({ profiles, selectedMonth, selectedYear, debtGr
 
   const resetForm = () => {
     setName('');
-    setType('outros');
     setAmount('');
     setDueDay('30');
     setPaymentType('recorrente');
@@ -100,7 +78,6 @@ export function AddExpenseDialog({ profiles, selectedMonth, selectedYear, debtGr
     setEndDate('');
     setGroupName('');
     setCategory('');
-    setRepeatMonths('');
   };
 
   return (
@@ -140,34 +117,6 @@ export function AddExpenseDialog({ profiles, selectedMonth, selectedYear, debtGr
                 ))}
               </SelectContent>
             </Select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Tipo</Label>
-              <Select value={type} onValueChange={(v) => setType(v as ExpenseType)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(expenseTypeLabels).map(([value, label]) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="amount">Valor (R$)</Label>
-              <Input
-                id="amount"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0,00"
-              />
-            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -258,24 +207,9 @@ export function AddExpenseDialog({ profiles, selectedMonth, selectedYear, debtGr
               <SelectContent>
                 <SelectItem value="recorrente">Recorrente</SelectItem>
                 <SelectItem value="parcelado">Parcelado</SelectItem>
+                <SelectItem value="unico">Pagamento único</SelectItem>
               </SelectContent>
             </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="repeat">Repetir também nos próximos meses (opcional)</Label>
-            <Input
-              id="repeat"
-              type="number"
-              min="0"
-              max="24"
-              value={repeatMonths}
-              onChange={(e) => setRepeatMonths(e.target.value)}
-              placeholder="Ex: 5 = cria também nos 5 meses seguintes"
-            />
-            <p className="text-[11px] text-muted-foreground">
-              Deixe vazio para criar só no mês atual. Se parcelado, a parcela é incrementada em cada cópia e para automaticamente ao atingir o total.
-            </p>
           </div>
 
           {paymentType === 'parcelado' && (

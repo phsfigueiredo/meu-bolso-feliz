@@ -15,7 +15,7 @@ import { api, type FullState } from './api';
 import { localApi } from './localStorage';
 import { supabaseApi } from './supabaseStorage';
 import { isSupabaseConfigured } from './supabase';
-import type { Expense, Income, FamilyProfile, ExpenseCategory, WishlistDebt } from '@/types/finance';
+import type { Expense, Income, FamilyProfile, ExpenseCategory, WishlistDebt, WishlistPurchase } from '@/types/finance';
 
 type Backend = 'supabase' | 'api' | 'local';
 
@@ -85,10 +85,10 @@ export const storage = {
   deleteProfile: (id: string) =>
     pick(() => supabaseApi.deleteProfile(id), () => api.deleteProfile(id), () => localApi.deleteProfile(id)),
 
-  addDebtGroup: (n: string) =>
-    pick(() => supabaseApi.addDebtGroup(n), () => api.addDebtGroup(n), () => localApi.addDebtGroup(n)),
-  renameDebtGroup: (o: string, n: string) =>
-    pick(() => supabaseApi.renameDebtGroup(o, n), () => api.renameDebtGroup(o, n), () => localApi.renameDebtGroup(o, n)),
+  addDebtGroup: (n: string, color: string) =>
+    pick(() => supabaseApi.addDebtGroup(n, color), () => api.addDebtGroup(n, color), () => localApi.addDebtGroup(n, color)),
+  renameDebtGroup: (o: string, n: string, color: string) =>
+    pick(() => supabaseApi.renameDebtGroup(o, n, color), () => api.renameDebtGroup(o, n, color), () => localApi.renameDebtGroup(o, n, color)),
   deleteDebtGroup: (n: string) =>
     pick(() => supabaseApi.deleteDebtGroup(n), () => api.deleteDebtGroup(n), () => localApi.deleteDebtGroup(n)),
 
@@ -134,6 +134,13 @@ export const storage = {
       () => api.deleteWishlistDebt(id),
       () => localApi.deleteWishlistDebt(id),
     ),
+
+  addWishlistPurchase: (purchase: Omit<WishlistPurchase, 'id' | 'createdAt'>) =>
+    pick(() => supabaseApi.addWishlistPurchase(purchase), () => api.addWishlistPurchase(purchase), () => localApi.addWishlistPurchase(purchase)),
+  updateWishlistPurchase: (purchase: WishlistPurchase) =>
+    pick(() => supabaseApi.updateWishlistPurchase(purchase), () => api.updateWishlistPurchase(purchase), () => localApi.updateWishlistPurchase(purchase)),
+  deleteWishlistPurchase: (id: string) =>
+    pick(() => supabaseApi.deleteWishlistPurchase(id), () => api.deleteWishlistPurchase(id), () => localApi.deleteWishlistPurchase(id)),
 
   // Só disponíveis no modo local (fallback estático)
   resetFromSeed: () => localApi.wipe(),

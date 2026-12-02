@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Folder, Plus, Trash2, Pencil, X, Check } from 'lucide-react';
+import { defaultDebtGroupColor } from '@/types/finance';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,14 +20,16 @@ import {
 
 interface DebtGroupManagerProps {
   groups: string[];
-  onAddGroup: (name: string) => void;
-  onEditGroup: (oldName: string, newName: string) => void;
+  groupColors: Record<string, string>;
+  onAddGroup: (name: string, color: string) => void;
+  onEditGroup: (oldName: string, newName: string, color: string) => void;
   onDeleteGroup: (name: string) => void;
   expenseCountByGroup: Record<string, number>;
 }
 
 export function DebtGroupManager({ 
   groups, 
+  groupColors,
   onAddGroup, 
   onEditGroup, 
   onDeleteGroup,
@@ -34,24 +37,28 @@ export function DebtGroupManager({
 }: DebtGroupManagerProps) {
   const [open, setOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupColor, setNewGroupColor] = useState(defaultDebtGroupColor);
   const [editingGroup, setEditingGroup] = useState<string | null>(null);
   const [editedName, setEditedName] = useState('');
+  const [editedColor, setEditedColor] = useState(defaultDebtGroupColor);
 
   const handleAddGroup = () => {
     if (newGroupName.trim() && !groups.includes(newGroupName.trim())) {
-      onAddGroup(newGroupName.trim());
+      onAddGroup(newGroupName.trim(), newGroupColor);
       setNewGroupName('');
+      setNewGroupColor(defaultDebtGroupColor);
     }
   };
 
   const handleStartEdit = (group: string) => {
     setEditingGroup(group);
     setEditedName(group);
+    setEditedColor(groupColors[group] ?? defaultDebtGroupColor);
   };
 
   const handleSaveEdit = () => {
-    if (editingGroup && editedName.trim() && editedName !== editingGroup) {
-      onEditGroup(editingGroup, editedName.trim());
+    if (editingGroup && editedName.trim()) {
+      onEditGroup(editingGroup, editedName.trim(), editedColor);
     }
     setEditingGroup(null);
     setEditedName('');
@@ -87,6 +94,7 @@ export function DebtGroupManager({
               placeholder="Nome do novo grupo..."
               onKeyDown={(e) => e.key === 'Enter' && handleAddGroup()}
             />
+            <Input type="color" value={newGroupColor} onChange={(e) => setNewGroupColor(e.target.value)} className="h-10 w-12 p-1" aria-label="Cor do grupo" />
             <Button onClick={handleAddGroup} size="icon" disabled={!newGroupName.trim()}>
               <Plus className="h-4 w-4" />
             </Button>
@@ -118,6 +126,7 @@ export function DebtGroupManager({
                             if (e.key === 'Escape') handleCancelEdit();
                           }}
                         />
+                        <Input type="color" value={editedColor} onChange={(e) => setEditedColor(e.target.value)} className="h-9 w-12 p-1" aria-label="Cor do grupo" />
                         <Button 
                           size="icon" 
                           variant="ghost" 
@@ -137,7 +146,7 @@ export function DebtGroupManager({
                       </>
                     ) : (
                       <>
-                        <Folder className="h-4 w-4 text-primary shrink-0" />
+                        <Folder className="h-4 w-4 shrink-0" style={{ color: groupColors[group] ?? defaultDebtGroupColor }} />
                         <span className="flex-1 font-medium truncate">{group}</span>
                         <Badge variant="secondary" className="shrink-0">
                           {expenseCountByGroup[group] || 0} despesas

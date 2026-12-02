@@ -21,14 +21,17 @@ app.get('/api/state', (_req, res) => {
   const profiles = db.prepare('SELECT * FROM profiles ORDER BY name').all().map(rowToProfile);
   const incomes  = db.prepare('SELECT * FROM incomes').all().map(rowToIncome);
   const expenses = db.prepare('SELECT * FROM expenses').all().map(rowToExpense);
-  const debtGroups = db.prepare('SELECT name FROM debt_groups ORDER BY name').all().map(r => r.name);
+  const groupRows = db.prepare('SELECT name, color FROM debt_groups ORDER BY name').all();
+  const debtGroups = groupRows.map((r) => r.name);
+  const debtGroupColors = Object.fromEntries(groupRows.map((r) => [r.name, r.color]));
   const categories = db.prepare('SELECT name, color, icon FROM expense_categories ORDER BY name').all()
     .map(r => ({ name: r.name, color: r.color, icon: r.icon ?? undefined }));
   const wishlistDebts = db.prepare('SELECT * FROM wishlist_debts ORDER BY is_paid, priority, amount DESC').all()
     .map(rowToWishlist);
+  const wishlistPurchases = db.prepare('SELECT * FROM wishlist_purchases ORDER BY year, month, is_purchased, name').all().map(rowToWishlistPurchase);
   const lastSaveRow = db.prepare("SELECT value FROM meta WHERE key='last_save'").get();
   res.json({
-    profiles, incomes, expenses, debtGroups, categories, wishlistDebts,
+    profiles, incomes, expenses, debtGroups, debtGroupColors, categories, wishlistDebts, wishlistPurchases,
     lastSaved: lastSaveRow?.value ?? null,
   });
 });
@@ -116,6 +119,40 @@ app.delete('/api/wishlist-debts/:id', (req, res) => {
   res.status(204).end();
 });
 
+function rowToWishlistPurchase(r) {
+  if (!r) return null;
+  return {
+    id: r.id, name: r.name, amount: Number(r.amount),
+    month: r.month, year: r.year, isPurchased: !!r.is_purchased, createdAt: r.created_at,
+  };
+}
+
+app.post('/api/wishlist-purchases', (req, res) => {
+  const b = req.body || {};
+  if (!b.name || b.amount == null || !b.month || !b.year) {
+    return res.status(400).json({ error: 'name, amount, month and year required' });
+  }
+  const id = b.id ?? ('purchase-' + Date.now());
+  const createdAt = b.createdAt ?? new Date().toISOString();
+  db.prepare('INSERT INTO wishlist_purchases (id,name,amount,month,year,is_purchased,created_at) VALUES (?,?,?,?,?,?,?)')
+    .run(id, b.name, Number(b.amount), Number(b.month), Number(b.year), b.isPurchased ? 1 : 0, createdAt);
+  res.status(201).json(rowToWishlistPurchase(db.prepare('SELECT * FROM wishlist_purchases WHERE id=?').get(id)));
+});
+
+app.put('/api/wishlist-purchases/:id', (req, res) => {
+  const b = req.body || {};
+  const info = db.prepare('UPDATE wishlist_purchases SET name=?, amount=?, month=?, year=?, is_purchased=? WHERE id=?')
+    .run(b.name, Number(b.amount), Number(b.month), Number(b.year), b.isPurchased ? 1 : 0, req.params.id);
+  if (info.changes === 0) return res.status(404).json({ error: 'not found' });
+  res.json(rowToWishlistPurchase(db.prepare('SELECT * FROM wishlist_purchases WHERE id=?').get(req.params.id)));
+});
+
+app.delete('/api/wishlist-purchases/:id', (req, res) => {
+  const info = db.prepare('DELETE FROM wishlist_purchases WHERE id=?').run(req.params.id);
+  if (info.changes === 0) return res.status(404).json({ error: 'not found' });
+  res.status(204).end();
+});
+
 app.post('/api/state/save', (_req, res) => {
   const now = new Date().toISOString();
   db.prepare(`
@@ -164,9 +201,9 @@ app.post('/api/incomes', (req, res) => {
   const id = b.id ?? `income-${Date.now()}`;
   const createdAt = b.createdAt ?? new Date().toISOString();
   db.prepare(`
-    INSERT INTO incomes (id,name,type,amount,is_recurrent,profile_id,month,year,created_at)
-    VALUES (?,?,?,?,?,?,?,?,?)
-  `).run(id, b.name, b.type, Number(b.amount), b.isRecurrent ? 1 : 0,
+    INSERT INTO incomes (id,name,type,amount,payment_day,is_recurrent,profile_id,month,year,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?)
+  `).run(id, b.name, b.type, Number(b.amount), Number(b.paymentDay ?? 30), b.isRecurrent ? 1 : 0,
          b.profileId, Number(b.month), Number(b.year), createdAt);
   res.status(201).json(rowToIncome(db.prepare('SELECT * FROM incomes WHERE id=?').get(id)));
 });
@@ -175,12 +212,13 @@ app.put('/api/incomes/:id', (req, res) => {
   const b = req.body || {};
   const info = db.prepare(`
     UPDATE incomes SET
-      name=@name, type=@type, amount=@amount, is_recurrent=@is_recurrent,
+      name=@name, type=@type, amount=@amount, payment_day=@payment_day, is_recurrent=@is_recurrent,
       profile_id=@profile_id, month=@month, year=@year
     WHERE id=@id
   `).run({
     id: req.params.id,
     name: b.name, type: b.type, amount: Number(b.amount),
+    payment_day: Number(b.paymentDay ?? 30),
     is_recurrent: b.isRecurrent ? 1 : 0,
     profile_id: b.profileId, month: Number(b.month), year: Number(b.year),
   });
@@ -315,20 +353,21 @@ app.get('/api/debt-groups', (_req, res) => {
 
 app.post('/api/debt-groups', (req, res) => {
   const { name } = req.body || {};
+  const color = req.body?.color || '#3b82f6';
   if (!name) return res.status(400).json({ error: 'name required' });
-  db.prepare('INSERT INTO debt_groups(name) VALUES (?) ON CONFLICT(name) DO NOTHING').run(name);
-  res.status(201).json({ name });
+  db.prepare('INSERT INTO debt_groups(name, color) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET color=excluded.color').run(name, color);
+  res.status(201).json({ name, color });
 });
 
 app.put('/api/debt-groups/:name', (req, res) => {
   const oldName = req.params.name;
-  const newName = req.body?.name;
-  if (!newName) return res.status(400).json({ error: 'new name required' });
+  const newName = req.body?.name || oldName;
+  const color = req.body?.color || '#3b82f6';
   tx(() => {
-    db.prepare('UPDATE debt_groups SET name=? WHERE name=?').run(newName, oldName);
-    db.prepare('UPDATE expenses SET group_name=? WHERE group_name=?').run(newName, oldName);
+    db.prepare('UPDATE debt_groups SET name=?, color=? WHERE name=?').run(newName, color, oldName);
+    if (newName !== oldName) db.prepare('UPDATE expenses SET group_name=? WHERE group_name=?').run(newName, oldName);
   });
-  res.json({ name: newName });
+  res.json({ name: newName, color });
 });
 
 app.delete('/api/debt-groups/:name', (req, res) => {
@@ -413,8 +452,8 @@ app.post('/api/copy-previous-month', (req, res) => {
     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `);
   const insI = db.prepare(`
-    INSERT INTO incomes (id,name,type,amount,is_recurrent,profile_id,month,year,created_at)
-    VALUES (?,?,?,?,?,?,?,?,?)
+    INSERT INTO incomes (id,name,type,amount,payment_day,is_recurrent,profile_id,month,year,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?)
   `);
   tx(() => {
     for (const e of expensesPrev) {
@@ -428,7 +467,7 @@ app.post('/api/copy-previous-month', (req, res) => {
     for (const i of incomesPrev) {
       insI.run(
         `income-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        i.name, i.type, i.amount, i.is_recurrent, i.profile_id,
+        i.name, i.type, i.amount, i.payment_day ?? 30, i.is_recurrent, i.profile_id,
         Number(month), Number(year), now,
       );
     }

@@ -6,7 +6,7 @@
  * auth.uid()). O `user_id` é preenchido pelo DEFAULT auth.uid() no insert.
  */
 import { supabase } from './supabase';
-import type { Expense, Income, FamilyProfile, ExpenseCategory, WishlistDebt } from '@/types/finance';
+import { defaultDebtGroupColor, type Expense, type Income, type FamilyProfile, type ExpenseCategory, type WishlistDebt, type WishlistPurchase } from '@/types/finance';
 import type { FullState } from './api';
 
 function client() {
@@ -28,6 +28,7 @@ interface IncomeRow {
   name: string;
   type: Income['type'];
   amount: number;
+  payment_day: 15 | 20 | 30;
   is_recurrent: boolean;
   profile_id: string;
   month: number;
@@ -62,7 +63,7 @@ const toProfile = (r: ProfileRow): FamilyProfile => ({
 
 const toIncome = (r: IncomeRow): Income => ({
   id: r.id, name: r.name, type: r.type, amount: Number(r.amount),
-  isRecurrent: r.is_recurrent, profileId: r.profile_id, month: r.month, year: r.year,
+  paymentDay: r.payment_day ?? 30, isRecurrent: r.is_recurrent, profileId: r.profile_id, month: r.month, year: r.year,
   createdAt: r.created_at,
 });
 
@@ -110,6 +111,7 @@ const incomeToRow = (i: Partial<Income>) => ({
   name: i.name,
   type: i.type,
   amount: i.amount,
+  payment_day: i.paymentDay ?? 30,
   is_recurrent: i.isRecurrent ?? false,
   profile_id: i.profileId,
   month: i.month,
@@ -134,21 +136,35 @@ export const supabaseApi = {
 
   async getState(): Promise<FullState> {
     const c = client();
-    const [profiles, incomes, expenses, groups, cats, wishlist] = await Promise.all([
+    const [profiles, incomes, expenses, groupsResult, cats, wishlist, purchases] = await Promise.all([
       c.from('profiles').select('*').order('name'),
       c.from('incomes').select('*'),
       c.from('expenses').select('*').order('year').order('month'),
-      c.from('debt_groups').select('name').order('name'),
+      c.from('debt_groups').select('name, color').order('name'),
       c.from('expense_categories').select('name, color, icon').order('name'),
       c.from('wishlist_debts')
         .select('id, name, amount, notes, priority, is_paid, target_date, created_at')
         .order('is_paid').order('priority').order('amount', { ascending: false }),
+      c.from('wishlist_purchases').select('*').order('year').order('month').order('created_at'),
     ]);
+    // Compatibilidade com bancos que ainda não aplicaram a migration da cor
+    // do grupo: a coluna opcional não pode impedir o carregamento das contas.
+    let groups = groupsResult;
+    if (groupsResult.error) {
+      groups = await c.from('debt_groups').select('name').order('name');
+    }
     return {
       profiles: throwIfError(profiles as { data: ProfileRow[]; error: unknown }).map(toProfile),
       incomes:  throwIfError(incomes  as { data: IncomeRow[];  error: unknown }).map(toIncome),
       expenses: throwIfError(expenses as { data: ExpenseRow[]; error: unknown }).map(toExpense),
-      debtGroups: throwIfError(groups as { data: { name: string }[]; error: unknown }).map(g => g.name),
+      debtGroups: throwIfError(groups as { data: { name: string; color?: string | null }[]; error: unknown }).map(g => g.name),
+      debtGroupColors: Object.fromEntries(throwIfError(groups as { data: { name: string; color?: string | null }[]; error: unknown }).map(g => [g.name, g.color ?? defaultDebtGroupColor])),
+      // A tabela de desejos pode ainda não existir em projetos Supabase que
+      // não aplicaram a migration 0008. Isso não deve impedir o carregamento
+      // das despesas e receitas já existentes.
+      wishlistPurchases: (purchases.error ? [] : (purchases.data ?? []) as Array<{ id: string; name: string; amount: number; month: number; year: number; is_purchased: boolean; created_at: string }>).map((r) => ({
+        id: r.id, name: r.name, amount: Number(r.amount), month: r.month, year: r.year, isPurchased: r.is_purchased, createdAt: r.created_at,
+      })),
       categories: throwIfError(cats as { data: ExpenseCategory[]; error: unknown }),
       wishlistDebts: throwIfError(wishlist as { data: Array<{ id: string; name: string; amount: number; notes: string | null; priority: number; is_paid: boolean; target_date: string | null; created_at: string }>; error: unknown })
         .map((r) => ({
@@ -327,28 +343,57 @@ export const supabaseApi = {
   },
 
   // ---- Debt groups ----
-  async addDebtGroup(name: string) {
-    const { error } = await client().from('debt_groups').upsert({ name });
+  async addDebtGroup(name: string, color: string) {
+    const { error } = await client().from('debt_groups').upsert({ name, color });
     if (error) throw new Error(error.message);
-    return { name };
+    return { name, color };
   },
 
-  async renameDebtGroup(oldName: string, newName: string) {
-    // Sem UPDATE em coluna PK — apaga + insere e atualiza fk manualmente
+  async renameDebtGroup(oldName: string, newName: string, color: string) {
     const c = client();
-    const { error: e1 } = await c.from('debt_groups').insert({ name: newName });
+    if (oldName === newName) {
+      const { error } = await c.from('debt_groups').update({ color }).eq('name', oldName);
+      if (error) throw new Error(error.message);
+      return { name: newName, color };
+    }
+    const { error: e1 } = await c.from('debt_groups').insert({ name: newName, color });
     if (e1 && !e1.message.includes('duplicate')) throw new Error(e1.message);
     const { error: e2 } = await c.from('expenses').update({ group_name: newName }).eq('group_name', oldName);
     if (e2) throw new Error(e2.message);
     const { error: e3 } = await c.from('debt_groups').delete().eq('name', oldName);
     if (e3) throw new Error(e3.message);
-    return { name: newName };
+    return { name: newName, color };
   },
 
   async deleteDebtGroup(name: string) {
     const c = client();
     await c.from('expenses').update({ group_name: null }).eq('group_name', name);
     const { error } = await c.from('debt_groups').delete().eq('name', name);
+    if (error) throw new Error(error.message);
+  },
+
+  async addWishlistPurchase(purchase: Omit<WishlistPurchase, 'id' | 'createdAt'>): Promise<WishlistPurchase> {
+    const { data, error } = await client().from('wishlist_purchases').insert({
+      name: purchase.name, amount: purchase.amount, month: purchase.month, year: purchase.year,
+      is_purchased: purchase.isPurchased,
+    }).select().single();
+    if (error) throw new Error(error.message);
+    const r = data as { id: string; name: string; amount: number; month: number; year: number; is_purchased: boolean; created_at: string };
+    return { id: r.id, name: r.name, amount: Number(r.amount), month: r.month, year: r.year, isPurchased: r.is_purchased, createdAt: r.created_at };
+  },
+
+  async updateWishlistPurchase(purchase: WishlistPurchase): Promise<WishlistPurchase> {
+    const { data, error } = await client().from('wishlist_purchases').update({
+      name: purchase.name, amount: purchase.amount, month: purchase.month, year: purchase.year,
+      is_purchased: purchase.isPurchased,
+    }).eq('id', purchase.id).select().single();
+    if (error) throw new Error(error.message);
+    const r = data as { id: string; name: string; amount: number; month: number; year: number; is_purchased: boolean; created_at: string };
+    return { id: r.id, name: r.name, amount: Number(r.amount), month: r.month, year: r.year, isPurchased: r.is_purchased, createdAt: r.created_at };
+  },
+
+  async deleteWishlistPurchase(id: string): Promise<void> {
+    const { error } = await client().from('wishlist_purchases').delete().eq('id', id);
     if (error) throw new Error(error.message);
   },
 
@@ -457,7 +502,7 @@ export const supabaseApi = {
    */
   async importFromSeed(data: unknown): Promise<{ imported: boolean; profiles: number; expenses: number; incomes: number }> {
     const c = client();
-    const seed = data as { profiles?: unknown[]; expenses?: unknown[]; incomes?: unknown[]; debtGroups?: string[] };
+    const seed = data as { profiles?: unknown[]; expenses?: unknown[]; incomes?: unknown[]; debtGroups?: string[]; debtGroupColors?: Record<string, string> };
 
     const existing = await c.from('profiles').select('id', { count: 'exact', head: true });
     if ((existing.count ?? 0) > 0) return { imported: false, profiles: 0, expenses: 0, incomes: 0 };
@@ -466,6 +511,7 @@ export const supabaseApi = {
     const expensesArr = (seed.expenses ?? []) as Expense[];
     const incomesArr  = (seed.incomes  ?? []) as Income[];
     const groupsArr   = (seed.debtGroups ?? []) as string[];
+    const groupColors = seed.debtGroupColors ?? {};
 
     if (profilesArr.length) {
       const rows = profilesArr.map((p) => ({
@@ -476,7 +522,7 @@ export const supabaseApi = {
     }
 
     if (groupsArr.length) {
-      const { error } = await c.from('debt_groups').insert(groupsArr.map((name) => ({ name })));
+      const { error } = await c.from('debt_groups').insert(groupsArr.map((name) => ({ name, color: groupColors[name] ?? defaultDebtGroupColor })));
       if (error && !error.message.includes('duplicate')) throw new Error(`debt_groups: ${error.message}`);
     }
 

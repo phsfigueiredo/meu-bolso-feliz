@@ -15,6 +15,7 @@ interface GroupedExpenseListProps {
   onDelete: (id: string) => void;
   onEdit: (expense: Expense) => void;
   onMoveToDueDay?: (id: string, newDueDay: 15 | 20 | 30) => void;
+  groupColors: Record<string, string>;
 }
 
 const DRAG_MIME = 'application/x-mbf-expense-id';
@@ -28,6 +29,7 @@ export function GroupedExpenseList({
   onDelete,
   onEdit,
   onMoveToDueDay,
+  groupColors,
 }: GroupedExpenseListProps) {
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [isDropTarget, setIsDropTarget] = useState(false);
@@ -174,6 +176,7 @@ export function GroupedExpenseList({
           const groupPaid = getGroupPaidTotal(groupExpenses);
           const isFullyPaid = groupPaid === groupTotal;
           const hasGroup = groupKey !== '_sem_grupo';
+          const groupColor = groupColors[groupKey] ?? '#3b82f6';
 
           if (!hasGroup) {
             // Renderizar despesas sem grupo diretamente
@@ -190,8 +193,9 @@ export function GroupedExpenseList({
               key={groupKey} 
               className={cn(
                 "rounded-xl border-2 overflow-hidden transition-all",
-                isFullyPaid ? "border-success/30 bg-success/5" : "border-primary/20 bg-primary/5"
+                isFullyPaid ? "bg-success/5" : "bg-primary/5"
               )}
+              style={{ borderColor: groupColor }}
             >
               <Button
                 variant="ghost"
@@ -202,7 +206,7 @@ export function GroupedExpenseList({
                   <div className={cn(
                     "flex h-9 w-9 items-center justify-center rounded-lg",
                     isFullyPaid ? "bg-success/10 text-success" : "bg-primary/10 text-primary"
-                  )}>
+                  )} style={{ color: groupColor }}>
                     <Folder className="h-4 w-4" />
                   </div>
                   <div className="text-left">

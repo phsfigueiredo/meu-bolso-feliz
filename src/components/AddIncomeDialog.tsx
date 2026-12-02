@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Plus } from 'lucide-react';
-import { Income, IncomeType, FamilyProfile, incomeTypeLabels } from '@/types/finance';
+import { Income, IncomeType, FamilyProfile, incomeTypeLabels, dueDayOrder, dueDayLabels } from '@/types/finance';
 
 interface AddIncomeDialogProps {
   profiles: FamilyProfile[];
@@ -37,6 +37,7 @@ export function AddIncomeDialog({
   const [name, setName] = useState('');
   const [type, setType] = useState<IncomeType>('salario');
   const [amount, setAmount] = useState('');
+  const [paymentDay, setPaymentDay] = useState<'15' | '20' | '30'>('30');
   const [isRecurrent, setIsRecurrent] = useState(true);
   const [profileId, setProfileId] = useState(profiles[0]?.id || '');
 
@@ -50,6 +51,7 @@ export function AddIncomeDialog({
       name,
       type,
       amount: parsedAmount,
+      paymentDay: Number(paymentDay) as 15 | 20 | 30,
       isRecurrent,
       profileId,
       month: selectedMonth,
@@ -64,6 +66,7 @@ export function AddIncomeDialog({
     setName('');
     setType('salario');
     setAmount('');
+    setPaymentDay('30');
     setIsRecurrent(true);
     setProfileId(profiles[0]?.id || '');
   };
@@ -131,6 +134,16 @@ export function AddIncomeDialog({
                     {profile.name}
                   </SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Pagamento</Label>
+            <Select value={paymentDay} onValueChange={(value) => setPaymentDay(value as '15' | '20' | '30')}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {dueDayOrder.map((day) => <SelectItem key={day} value={String(day)}>{dueDayLabels[day]}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

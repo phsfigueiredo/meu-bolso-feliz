@@ -1,7 +1,7 @@
 import { StatCard } from './StatCard';
-import { ExpensesByTypeChart } from './charts/ExpensesByTypeChart';
+import { ExpensesByCategoryChart } from './charts/ExpensesByCategoryChart';
 import { ExpensesByDueDayChart } from './charts/ExpensesByDueDayChart';
-import { ExpenseType, WishlistDebt } from '@/types/finance';
+import { WishlistDebt, WishlistPurchase } from '@/types/finance';
 import {
   Wallet,
   TrendingUp,
@@ -20,9 +20,10 @@ interface DashboardProps {
   totalPending: number;
   salaryCommitment: number;
   balance: number;
-  expensesByType: Record<ExpenseType, number>;
+  expensesByCategory: Array<{ name: string; value: number; color: string }>;
   totalByDueDay: Record<15 | 20 | 30, number>;
   wishlistDebts?: WishlistDebt[];
+  wishlistPurchases?: WishlistPurchase[];
 }
 
 export function Dashboard({
@@ -32,15 +33,20 @@ export function Dashboard({
   totalPending,
   salaryCommitment,
   balance,
-  expensesByType,
+  expensesByCategory,
   totalByDueDay,
   wishlistDebts = [],
+  wishlistPurchases = [],
 }: DashboardProps) {
   const openWishlist = wishlistDebts.filter((d) => !d.isPaid);
   const wishlistOpenTotal = openWishlist.reduce((s, d) => s + d.amount, 0);
   const wishlistPaidTotal = wishlistDebts.filter((d) => d.isPaid).reduce((s, d) => s + d.amount, 0);
   const wishlistTotal = wishlistOpenTotal + wishlistPaidTotal;
   const wishlistProgress = wishlistTotal > 0 ? (wishlistPaidTotal / wishlistTotal) * 100 : 0;
+  const pendingPurchases = wishlistPurchases.filter((purchase) => !purchase.isPurchased);
+  const boughtPurchases = wishlistPurchases.filter((purchase) => purchase.isPurchased);
+  const pendingPurchaseTotal = pendingPurchases.reduce((sum, purchase) => sum + purchase.amount, 0);
+  const boughtPurchaseTotal = boughtPurchases.reduce((sum, purchase) => sum + purchase.amount, 0);
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('pt-BR', {
       style: 'currency',
@@ -59,7 +65,7 @@ export function Dashboard({
         <StatCard
           title="Renda Total"
           value={formatCurrency(totalIncome)}
-          subtitle="Salário + Benefícios"
+          subtitle="Todas as receitas do período"
           icon={Wallet}
           variant="primary"
         />
@@ -155,11 +161,38 @@ export function Dashboard({
         </div>
       )}
 
+      {wishlistPurchases.length > 0 && (
+        <div className="rounded-xl border bg-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold">Quero comprar este mês</h3>
+            <span className="text-xs text-muted-foreground">
+              {pendingPurchases.length} desejo{pendingPurchases.length !== 1 ? 's' : ''} pendente{pendingPurchases.length !== 1 ? 's' : ''}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <p className="text-sm text-muted-foreground">Ainda quero comprar</p>
+              <p className="font-bold">{formatCurrency(pendingPurchaseTotal)}</p>
+            </div>
+            <div>
+              <p className="text-sm text-muted-foreground">Já comprei</p>
+              <p className="font-bold text-success">{formatCurrency(boughtPurchaseTotal)}</p>
+            </div>
+            <div>
+              <p className="text-sm text-muted-foreground">Saldo se comprar os pendentes</p>
+              <p className={cn('font-bold', balance - pendingPurchaseTotal >= 0 ? 'text-success' : 'text-destructive')}>
+                {formatCurrency(balance - pendingPurchaseTotal)}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Charts */}
       <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
         <div className="stat-card">
           <h3 className="mb-3 sm:mb-4 text-base sm:text-lg font-semibold">Gastos por Categoria</h3>
-          <ExpensesByTypeChart data={expensesByType} />
+          <ExpensesByCategoryChart data={expensesByCategory} />
         </div>
         <div className="stat-card">
           <h3 className="mb-3 sm:mb-4 text-base sm:text-lg font-semibold">Gastos por Dia de Vencimento</h3>

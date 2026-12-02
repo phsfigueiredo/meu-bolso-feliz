@@ -16,13 +16,14 @@ import { ExpenseAlerts } from '@/components/ExpenseAlerts';
 import { ReplicatePreviousMonth } from '@/components/ReplicatePreviousMonth';
 import { MonthProgressBar } from '@/components/MonthProgressBar';
 import { WishlistDebtsCard } from '@/components/WishlistDebtsCard';
+import { WishlistPurchasesCard } from '@/components/WishlistPurchasesCard';
 import { EditExpenseDialog } from '@/components/EditExpenseDialog';
 import { EditIncomeDialog } from '@/components/EditIncomeDialog';
 import { DebtGroupManager } from '@/components/DebtGroupManager';
 import { CategoryManager } from '@/components/CategoryManager';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { LayoutDashboard, List, TrendingUp, Heart } from 'lucide-react';
-import { Expense, Income, dueDayOrder } from '@/types/finance';
+import { Expense, Income, dueDayOrder, dueDayLabels } from '@/types/finance';
 
 const Index = () =>
   isSupabaseConfigured ? (
@@ -65,7 +66,6 @@ const IndexContent = () => {
     expensesByDueDay,
     expensesByDueDateStatus,
     totalByDueDay,
-    expensesByType,
     upcomingDebtEndings,
     financialHealth,
     toggleExpenseStatus,
@@ -82,6 +82,7 @@ const IndexContent = () => {
     hasPreviousMonthData,
     replicateFromPreviousMonth,
     debtGroups,
+    debtGroupColors,
     addDebtGroup,
     editDebtGroup,
     deleteDebtGroup,
@@ -94,6 +95,10 @@ const IndexContent = () => {
     addWishlistDebt,
     updateWishlistDebt,
     deleteWishlistDebt,
+    wishlistPurchases,
+    addWishlistPurchase,
+    updateWishlistPurchase,
+    deleteWishlistPurchase,
     saveData,
     isSaving,
     lastSaved,
@@ -112,6 +117,35 @@ const IndexContent = () => {
     15: filteredExpensesByDueDay[15].reduce((sum, exp) => sum + exp.amount, 0),
     20: filteredExpensesByDueDay[20].reduce((sum, exp) => sum + exp.amount, 0),
     30: filteredExpensesByDueDay[30].reduce((sum, exp) => sum + exp.amount, 0),
+  };
+
+
+  const getDashboardProps = (paymentDay?: 15 | 20 | 30) => {
+    const scopedIncomes = paymentDay
+      ? incomes.filter((income) => (income.paymentDay ?? 30) === paymentDay)
+      : incomes;
+    const scopedExpenses = paymentDay
+      ? expenses.filter((expense) => expense.dueDay === paymentDay)
+      : expenses;
+    const incomeTotal = scopedIncomes.reduce((sum, income) => sum + income.amount, 0);
+    const expenseTotal = scopedExpenses.reduce((sum, expense) => sum + expense.amount, 0);
+    const paid = scopedExpenses.filter((expense) => expense.status === 'pago').reduce((sum, expense) => sum + expense.amount, 0);
+    const pending = scopedExpenses.filter((expense) => expense.status === 'nao_pago').reduce((sum, expense) => sum + expense.amount, 0);
+    const byDueDay = { 15: 0, 20: 0, 30: 0 };
+    scopedExpenses.forEach((expense) => { byDueDay[expense.dueDay] += expense.amount; });
+    const categoryAmounts = new Map<string, number>();
+    scopedExpenses.forEach((expense) => { const name = expense.category || 'Sem categoria'; categoryAmounts.set(name, (categoryAmounts.get(name) ?? 0) + expense.amount); });
+    const byCategory = Array.from(categoryAmounts, ([name, value]) => ({ name, value, color: categories.find((category) => category.name === name)?.color ?? '#94a3b8' }));
+    return {
+      totalIncome: incomeTotal,
+      totalExpenses: expenseTotal,
+      totalPaid: paid,
+      totalPending: pending,
+      salaryCommitment: incomeTotal > 0 ? (expenseTotal / incomeTotal) * 100 : 0,
+      balance: incomeTotal - expenseTotal,
+      expensesByCategory: byCategory,
+      totalByDueDay: byDueDay,
+    };
   };
 
   const dueDateCounts = {
@@ -168,6 +202,12 @@ const IndexContent = () => {
       />
 
       <main className="container mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4 sm:space-y-6">
+        {apiError && (
+          <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+            NÃ£o foi possÃ­vel carregar seus dados: {apiError}
+          </div>
+        )}
+
         {/* Month Selector */}
         <MonthSelector
           selectedMonth={selectedMonth}
@@ -229,17 +269,20 @@ const IndexContent = () => {
           </TabsList>
 
           <TabsContent value="dashboard" className="space-y-6">
-            <Dashboard
-              totalIncome={totalIncome}
-              totalExpenses={totalExpenses}
-              totalPaid={totalPaid}
-              totalPending={totalPending}
-              salaryCommitment={salaryCommitment}
-              balance={balance}
-              expensesByType={expensesByType}
-              totalByDueDay={totalByDueDay}
-              wishlistDebts={wishlistDebts}
-            />
+            <Tabs defaultValue="all" className="space-y-4">
+              <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4">
+                <TabsTrigger value="all">Geral</TabsTrigger>
+                {dueDayOrder.map((day) => <TabsTrigger key={day} value={String(day)}>{dueDayLabels[day]}</TabsTrigger>)}
+              </TabsList>
+              <TabsContent value="all">
+                <Dashboard {...getDashboardProps()} wishlistDebts={wishlistDebts} wishlistPurchases={wishlistPurchases} />
+              </TabsContent>
+              {dueDayOrder.map((day) => (
+                <TabsContent key={day} value={String(day)}>
+                  <Dashboard {...getDashboardProps(day)} />
+                </TabsContent>
+              ))}
+            </Tabs>
           </TabsContent>
 
           <TabsContent value="expenses" className="space-y-6">
@@ -258,6 +301,7 @@ const IndexContent = () => {
                 />
                 <DebtGroupManager
                   groups={debtGroups}
+                  groupColors={debtGroupColors}
                   onAddGroup={addDebtGroup}
                   onEditGroup={editDebtGroup}
                   onDeleteGroup={deleteDebtGroup}
@@ -278,18 +322,33 @@ const IndexContent = () => {
                   onDelete={deleteExpense}
                   onEdit={handleEditExpense}
                   onMoveToDueDay={moveExpenseDueDay}
+                  groupColors={debtGroupColors}
                 />
               ))}
             </div>
+            <WishlistPurchasesCard
+              purchases={wishlistPurchases}
+              month={selectedMonth}
+              year={selectedYear}
+              onAdd={addWishlistPurchase}
+              onUpdate={updateWishlistPurchase}
+              onDelete={deleteWishlistPurchase}
+            />
           </TabsContent>
 
           <TabsContent value="income" className="space-y-6">
-            <IncomeList
-              incomes={incomes}
-              profiles={profiles}
-              onDelete={deleteIncome}
-              onEdit={handleEditIncome}
-            />
+            <div className="space-y-8">
+              {dueDayOrder.map((day) => (
+                <IncomeList
+                  key={day}
+                  paymentDay={day}
+                  incomes={incomes.filter((income) => (income.paymentDay ?? 30) === day)}
+                  profiles={profiles}
+                  onDelete={deleteIncome}
+                  onEdit={handleEditIncome}
+                />
+              ))}
+            </div>
           </TabsContent>
 
           <TabsContent value="health" className="space-y-6">

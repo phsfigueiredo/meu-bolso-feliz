@@ -16,7 +16,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { Income, IncomeType, FamilyProfile, incomeTypeLabels } from '@/types/finance';
+import { Income, IncomeType, FamilyProfile, incomeTypeLabels, dueDayOrder, dueDayLabels } from '@/types/finance';
 
 interface EditIncomeDialogProps {
   income: Income | null;
@@ -36,6 +36,7 @@ export function EditIncomeDialog({
   const [name, setName] = useState('');
   const [type, setType] = useState<IncomeType>('salario');
   const [amount, setAmount] = useState('');
+  const [paymentDay, setPaymentDay] = useState<'15' | '20' | '30'>('30');
   const [isRecurrent, setIsRecurrent] = useState(true);
   const [profileId, setProfileId] = useState('');
 
@@ -44,6 +45,7 @@ export function EditIncomeDialog({
       setName(income.name);
       setType(income.type);
       setAmount(income.amount.toString());
+      setPaymentDay(String(income.paymentDay ?? 30) as '15' | '20' | '30');
       setIsRecurrent(income.isRecurrent);
       setProfileId(income.profileId);
     }
@@ -62,6 +64,7 @@ export function EditIncomeDialog({
       name,
       type,
       amount: parsedAmount,
+      paymentDay: Number(paymentDay) as 15 | 20 | 30,
       isRecurrent,
       profileId,
     };
@@ -127,6 +130,16 @@ export function EditIncomeDialog({
                     {profile.name}
                   </SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Pagamento</Label>
+            <Select value={paymentDay} onValueChange={(value) => setPaymentDay(value as '15' | '20' | '30')}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {dueDayOrder.map((day) => <SelectItem key={day} value={String(day)}>{dueDayLabels[day]}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

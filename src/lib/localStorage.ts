@@ -6,7 +6,7 @@
  * elas sem se preocupar com o transporte.
  */
 import { get, set } from 'idb-keyval';
-import type { Expense, Income, FamilyProfile, ExpenseCategory, WishlistDebt } from '@/types/finance';
+import { defaultDebtGroupColor, type Expense, type Income, type FamilyProfile, type ExpenseCategory, type WishlistDebt, type WishlistPurchase } from '@/types/finance';
 import type { FullState } from './api';
 
 const KEY = 'meu-bolso-feliz:state';
@@ -15,6 +15,8 @@ interface StateShape extends FullState {
   version: number;
   categories: ExpenseCategory[];
   wishlistDebts: WishlistDebt[];
+  wishlistPurchases: WishlistPurchase[];
+  debtGroupColors: Record<string, string>;
 }
 
 const empty = (): StateShape => ({
@@ -23,8 +25,10 @@ const empty = (): StateShape => ({
   incomes: [],
   expenses: [],
   debtGroups: [],
+  debtGroupColors: {},
   categories: [],
   wishlistDebts: [],
+  wishlistPurchases: [],
   lastSaved: null,
 });
 
@@ -34,7 +38,7 @@ async function load(): Promise<StateShape> {
   if (cache) return cache;
   const stored = await get<StateShape>(KEY);
   if (stored && Array.isArray(stored.profiles)) {
-    cache = stored;
+    cache = { ...stored, debtGroupColors: stored.debtGroupColors ?? Object.fromEntries(stored.debtGroups.map((name) => [name, defaultDebtGroupColor])), wishlistPurchases: stored.wishlistPurchases ?? [] };
     return cache;
   }
   cache = empty();
@@ -59,6 +63,10 @@ export async function initFromDecryptedSeed(data: unknown): Promise<'seeded' | '
     incomes:  raw.incomes  ?? [],
     expenses: raw.expenses ?? [],
     debtGroups: raw.debtGroups ?? [],
+    debtGroupColors: raw.debtGroupColors ?? Object.fromEntries((raw.debtGroups ?? []).map((name) => [name, defaultDebtGroupColor])),
+    categories: raw.categories ?? [],
+    wishlistDebts: raw.wishlistDebts ?? [],
+    wishlistPurchases: raw.wishlistPurchases ?? [],
     lastSaved: null,
   };
   await commit(state);
@@ -89,8 +97,10 @@ export const localApi = {
       incomes: s.incomes,
       expenses: s.expenses,
       debtGroups: s.debtGroups,
+      debtGroupColors: s.debtGroupColors ?? {},
       categories: s.categories ?? [],
       wishlistDebts: s.wishlistDebts ?? [],
+      wishlistPurchases: s.wishlistPurchases ?? [],
       lastSaved: s.lastSaved,
     };
   },
@@ -121,6 +131,24 @@ export const localApi = {
       ...s,
       wishlistDebts: (s.wishlistDebts ?? []).filter((x) => x.id !== id),
     });
+  },
+
+  async addWishlistPurchase(purchase: Omit<WishlistPurchase, 'id' | 'createdAt'>): Promise<WishlistPurchase> {
+    const s = await load();
+    const created: WishlistPurchase = { ...purchase, id: newId('purchase'), createdAt: new Date().toISOString() };
+    await commit({ ...s, wishlistPurchases: [...(s.wishlistPurchases ?? []), created] });
+    return created;
+  },
+
+  async updateWishlistPurchase(purchase: WishlistPurchase): Promise<WishlistPurchase> {
+    const s = await load();
+    await commit({ ...s, wishlistPurchases: (s.wishlistPurchases ?? []).map((item) => item.id === purchase.id ? purchase : item) });
+    return purchase;
+  },
+
+  async deleteWishlistPurchase(id: string): Promise<void> {
+    const s = await load();
+    await commit({ ...s, wishlistPurchases: (s.wishlistPurchases ?? []).filter((item) => item.id !== id) });
   },
 
   async addCategory(cat: ExpenseCategory): Promise<ExpenseCategory> {
@@ -241,30 +269,37 @@ export const localApi = {
   },
 
   // ---- Debt groups ----
-  async addDebtGroup(name: string) {
+  async addDebtGroup(name: string, color: string) {
     const s = await load();
     if (!s.debtGroups.includes(name)) {
-      await commit({ ...s, debtGroups: [...s.debtGroups, name] });
+      await commit({ ...s, debtGroups: [...s.debtGroups, name], debtGroupColors: { ...(s.debtGroupColors ?? {}), [name]: color } });
     }
-    return { name };
+    return { name, color };
   },
 
-  async renameDebtGroup(oldName: string, newName: string) {
+  async renameDebtGroup(oldName: string, newName: string, color: string) {
     const s = await load();
+    const colors = { ...(s.debtGroupColors ?? {}) };
+    delete colors[oldName];
+    colors[newName] = color;
     await commit({
       ...s,
+      debtGroupColors: colors,
       debtGroups: s.debtGroups.map((g) => (g === oldName ? newName : g)),
       expenses: s.expenses.map((e) =>
         e.groupName === oldName ? { ...e, groupName: newName } : e,
       ),
     });
-    return { name: newName };
+    return { name: newName, color };
   },
 
   async deleteDebtGroup(name: string) {
     const s = await load();
+    const colors = { ...(s.debtGroupColors ?? {}) };
+    delete colors[name];
     await commit({
       ...s,
+      debtGroupColors: colors,
       debtGroups: s.debtGroups.filter((g) => g !== name),
       expenses: s.expenses.map((e) =>
         e.groupName === name ? { ...e, groupName: undefined } : e,

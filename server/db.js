@@ -29,6 +29,7 @@ db.exec(`
     name         TEXT NOT NULL,
     type         TEXT NOT NULL CHECK (type IN ('salario','beneficio','freelance','investimento','outros')),
     amount       REAL NOT NULL CHECK (amount >= 0),
+    payment_day  INTEGER NOT NULL DEFAULT 30 CHECK (payment_day IN (15,20,30)),
     is_recurrent INTEGER NOT NULL DEFAULT 0,
     profile_id   TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     month        INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
@@ -43,7 +44,7 @@ db.exec(`
     type                 TEXT NOT NULL CHECK (type IN ('cartao_credito','emprestimo','conta_fixa','aluguel','escola','outros')),
     amount               REAL NOT NULL CHECK (amount >= 0),
     due_day              INTEGER NOT NULL CHECK (due_day IN (15,20,30)),
-    payment_type         TEXT NOT NULL CHECK (payment_type IN ('recorrente','parcelado')),
+    payment_type         TEXT NOT NULL CHECK (payment_type IN ('recorrente','parcelado','unico')),
     payment_method       TEXT CHECK (payment_method IN ('pix','boleto','debito_automatico','cartao','dinheiro','transferencia')),
     current_installment  INTEGER,
     total_installments   INTEGER,
@@ -62,7 +63,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_expenses_group  ON expenses(group_name);
 
   CREATE TABLE IF NOT EXISTS debt_groups (
-    name TEXT PRIMARY KEY
+    name TEXT PRIMARY KEY,
+    color TEXT NOT NULL DEFAULT '#3b82f6'
   );
 
   CREATE TABLE IF NOT EXISTS expense_categories (
@@ -82,11 +84,51 @@ db.exec(`
     created_at  TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS wishlist_purchases (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    amount       REAL NOT NULL CHECK (amount >= 0),
+    month        INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
+    year         INTEGER NOT NULL,
+    is_purchased INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
 `);
+
+const expenseTable = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='expenses'").get();
+if (expenseTable && !expenseTable.sql.includes("'unico'")) {
+  const updatedSchema = expenseTable.sql.replace("('recorrente','parcelado')", "('recorrente','parcelado','unico')");
+  if (updatedSchema === expenseTable.sql) throw new Error('Could not update expenses payment type constraint');
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN');
+  try {
+    db.exec('ALTER TABLE expenses RENAME TO expenses_legacy_payment_type');
+    db.exec(updatedSchema);
+    db.exec('INSERT INTO expenses SELECT * FROM expenses_legacy_payment_type');
+    db.exec('DROP TABLE expenses_legacy_payment_type');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_expenses_period ON expenses(year, month, profile_id)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_expenses_group ON expenses(group_name)');
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
+if (!db.prepare("PRAGMA table_info(debt_groups)").all().some((column) => column.name === "color")) {
+  db.exec("ALTER TABLE debt_groups ADD COLUMN color TEXT NOT NULL DEFAULT '#3b82f6'");
+}
+
+if (!db.prepare("PRAGMA table_info(incomes)").all().some((column) => column.name === "payment_day")) {
+  db.exec("ALTER TABLE incomes ADD COLUMN payment_day INTEGER NOT NULL DEFAULT 30 CHECK (payment_day IN (15,20,30))");
+}
 
 // Helpers -------------------------------------------------------------------
 
@@ -143,6 +185,7 @@ export function rowToIncome(r) {
     name: r.name,
     type: r.type,
     amount: r.amount,
+    paymentDay: r.payment_day ?? 30,
     isRecurrent: !!r.is_recurrent,
     profileId: r.profile_id,
     month: r.month,

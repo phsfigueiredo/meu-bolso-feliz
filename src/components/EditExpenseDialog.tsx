@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Folder } from 'lucide-react';
-import { Expense, ExpenseType, PaymentType, PaymentMethod, FamilyProfile, expenseTypeLabels, paymentMethodLabels, dueDayOrder, dueDayLabels } from '@/types/finance';
+import { Expense, PaymentType, PaymentMethod, FamilyProfile, paymentMethodLabels, dueDayOrder, dueDayLabels } from '@/types/finance';
 
 interface EditExpenseDialogProps {
   expense: Expense | null;
@@ -18,7 +18,6 @@ interface EditExpenseDialogProps {
 
 export function EditExpenseDialog({ expense, profiles, debtGroups = [], open, onOpenChange, onSave }: EditExpenseDialogProps) {
   const [name, setName] = useState('');
-  const [type, setType] = useState<ExpenseType>('outros');
   const [amount, setAmount] = useState('');
   const [dueDay, setDueDay] = useState<'15' | '20' | '30'>('30');
   const [paymentType, setPaymentType] = useState<PaymentType>('recorrente');
@@ -32,7 +31,6 @@ export function EditExpenseDialog({ expense, profiles, debtGroups = [], open, on
   useEffect(() => {
     if (expense) {
       setName(expense.name);
-      setType(expense.type);
       setAmount(expense.amount.toString());
       setDueDay(expense.dueDay.toString() as '15' | '20' | '30');
       setPaymentType(expense.paymentType);
@@ -56,18 +54,15 @@ export function EditExpenseDialog({ expense, profiles, debtGroups = [], open, on
     const updatedExpense: Expense = {
       ...expense,
       name,
-      type,
       amount: parsedAmount,
       dueDay: parseInt(dueDay) as 15 | 20 | 30,
       paymentType,
       paymentMethod,
       profileId,
       groupName: groupName || undefined,
-      ...(paymentType === 'parcelado' && {
-        currentInstallment: parseInt(currentInstallment) || 1,
-        totalInstallments: parseInt(totalInstallments) || 12,
-        endDate: endDate || undefined,
-      }),
+      currentInstallment: paymentType === 'parcelado' ? (parseInt(currentInstallment) || 1) : undefined,
+      totalInstallments: paymentType === 'parcelado' ? (parseInt(totalInstallments) || 12) : undefined,
+      endDate: paymentType === 'parcelado' ? (endDate || undefined) : undefined,
     };
 
     onSave(updatedExpense);
@@ -105,34 +100,6 @@ export function EditExpenseDialog({ expense, profiles, debtGroups = [], open, on
                 ))}
               </SelectContent>
             </Select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Tipo</Label>
-              <Select value={type} onValueChange={(v) => setType(v as ExpenseType)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(expenseTypeLabels).map(([value, label]) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="edit-amount">Valor (R$)</Label>
-              <Input
-                id="edit-amount"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0,00"
-              />
-            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -198,6 +165,7 @@ export function EditExpenseDialog({ expense, profiles, debtGroups = [], open, on
               <SelectContent>
                 <SelectItem value="recorrente">Recorrente</SelectItem>
                 <SelectItem value="parcelado">Parcelado</SelectItem>
+                <SelectItem value="unico">Pagamento único</SelectItem>
               </SelectContent>
             </Select>
           </div>

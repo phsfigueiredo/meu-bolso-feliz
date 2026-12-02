@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { Expense, Income, FamilyProfile, ExpenseType, ExpenseCategory, WishlistDebt, FinancialHealth } from '@/types/finance';
+import { Expense, Income, FamilyProfile, ExpenseCategory, WishlistDebt, WishlistPurchase, FinancialHealth } from '@/types/finance';
 import { storage as api } from '@/lib/storage';
 import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
@@ -9,10 +9,18 @@ export function useFinances() {
   const [incomes, setIncomes] = useState<Income[]>([]);
   const [profiles, setProfiles] = useState<FamilyProfile[]>([]);
   const [debtGroups, setDebtGroups] = useState<string[]>([]);
+  const [debtGroupColors, setDebtGroupColors] = useState<Record<string, string>>({});
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
   const [wishlistDebts, setWishlistDebts] = useState<WishlistDebt[]>([]);
+  const [allWishlistPurchases, setAllWishlistPurchases] = useState<WishlistPurchase[]>([]);
 
   const [selectedProfileId, setSelectedProfileId] = useState<string | 'all'>('all');
+  const [today, setToday] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setToday(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   // Padrão: mês/ano corrente (a UI arranca já no período atual)
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
@@ -32,8 +40,10 @@ export function useFinances() {
       setIncomes(s.incomes);
       setExpenses(s.expenses);
       setDebtGroups(s.debtGroups);
+      setDebtGroupColors(s.debtGroupColors ?? {});
       setCategories(s.categories ?? []);
       setWishlistDebts(s.wishlistDebts ?? []);
+      setAllWishlistPurchases(s.wishlistPurchases ?? []);
       setLastSaved(s.lastSaved ? new Date(s.lastSaved) : null);
       setApiError(null);
       loadedOnceRef.current = true;
@@ -174,14 +184,7 @@ export function useFinances() {
     30: expensesByDueDay[30].reduce((s, e) => s + e.amount, 0),
   }), [expensesByDueDay]);
 
-  const expensesByType = useMemo(() => {
-    const grouped: Record<ExpenseType, number> = {
-      cartao_credito: 0, emprestimo: 0, conta_fixa: 0,
-      aluguel: 0, escola: 0, outros: 0,
-    };
-    filteredExpenses.forEach((e) => { grouped[e.type] += e.amount; });
-    return grouped;
-  }, [filteredExpenses]);
+
 
   // Próximas dívidas a acabar: usa currentInstallment/totalInstallments como
   // fonte principal (o "2/3" que aparece na frente da conta). Deduplica por
@@ -215,20 +218,46 @@ export function useFinances() {
     const effIncome = totalIncome;
     const effExpense = totalExpenses;
     const effBalance = balance;
+    const currentPeriodKey = today.getFullYear() * 12 + today.getMonth();
+    const selectedPeriodKey = selectedYear * 12 + selectedMonth - 1;
+    const isFuturePeriod = selectedPeriodKey > currentPeriodKey;
+    const isPastPeriod = selectedPeriodKey < currentPeriodKey;
+    const currentDay = today.getDate();
+    const daysInSelectedMonth = new Date(selectedYear, selectedMonth, 0).getDate();
+    const effectiveDay = (day: number) => Math.min(day, daysInSelectedMonth);
+
+    const incomeReceived = isFuturePeriod
+      ? 0
+      : isPastPeriod
+        ? effIncome
+        : incomes.filter((income) => effectiveDay(income.paymentDay ?? 30) <= currentDay).reduce((sum, income) => sum + income.amount, 0);
+    const paidExpenses = isFuturePeriod
+      ? 0
+      : expenses.filter((expense) => expense.status === 'pago').reduce((sum, expense) => sum + expense.amount, 0);
+    const overdueExpenses = isFuturePeriod
+      ? 0
+      : isPastPeriod
+        ? totalPending
+        : expenses.filter((expense) => expense.status === 'nao_pago' && effectiveDay(expense.dueDay) < currentDay).reduce((sum, expense) => sum + expense.amount, 0);
+    const balanceAfterDue = incomeReceived - paidExpenses - overdueExpenses;
 
     const savingsRate = effIncome > 0 ? ((effIncome - effExpense) / effIncome) * 100 : 0;
     const debtToIncomeRatio = effIncome > 0 ? (effExpense / effIncome) * 100 : 0;
     const emergencyFundMonths = effExpense > 0 && effBalance > 0 ? effBalance / effExpense : 0;
+    const emptyHealth: FinancialHealth = {
+      score: 0,
+      status: 'critico',
+      savingsRate: 0,
+      debtToIncomeRatio: 0,
+      emergencyFundMonths: 0,
+      incomeReceived,
+      paidExpenses,
+      overdueExpenses,
+      balanceAfterDue,
+    };
 
-    // Sem dados no mês → score 0, status crítico
-    if (effIncome === 0 && effExpense === 0) {
-      return { score: 0, status: 'critico', savingsRate: 0, debtToIncomeRatio: 0, emergencyFundMonths: 0 };
-    }
-
-    // Gasto sem renda → crítico total
-    if (effIncome === 0 && effExpense > 0) {
-      return { score: 0, status: 'critico', savingsRate: 0, debtToIncomeRatio: 100, emergencyFundMonths: 0 };
-    }
+    if (effIncome === 0 && effExpense === 0) return emptyHealth;
+    if (effIncome === 0 && effExpense > 0) return { ...emptyHealth, debtToIncomeRatio: 100 };
 
     let score = 50;
     if (savingsRate >= 20) score += 30;
@@ -244,6 +273,11 @@ export function useFinances() {
     else score -= 35;
 
     if (emergencyFundMonths >= 3) score += 5;
+    if (overdueExpenses > 0) {
+      const overdueRate = effIncome > 0 ? overdueExpenses / effIncome : 1;
+      score -= Math.min(30, 10 + Math.round(overdueRate * 20));
+    }
+    if (!isPastPeriod && !isFuturePeriod && balanceAfterDue < 0) score -= 10;
 
     score = Math.max(0, Math.min(100, Math.round(score)));
 
@@ -254,8 +288,8 @@ export function useFinances() {
     else if (score >= 20) status = 'ruim';
     else status = 'critico';
 
-    return { score, status, savingsRate, debtToIncomeRatio, emergencyFundMonths };
-  }, [totalIncome, totalExpenses, balance]);
+    return { score, status, savingsRate, debtToIncomeRatio, emergencyFundMonths, incomeReceived, paidExpenses, overdueExpenses, balanceAfterDue };
+  }, [totalIncome, totalExpenses, totalPending, balance, incomes, expenses, selectedMonth, selectedYear, today]);
 
   // Mutations -------------------------------------------------------------
   // Move uma despesa entre dias de vencimento (arrastando entre os grupos)
@@ -392,17 +426,21 @@ export function useFinances() {
     [profiles],
   );
 
-  const addDebtGroup = useCallback(async (name: string) => {
+  const addDebtGroup = useCallback(async (name: string, color: string) => {
     if (debtGroups.includes(name)) return;
-    const ok = await withErrorToast(async () => { await api.addDebtGroup(name); return true; }, 'criar grupo de dívida');
-    if (ok) setDebtGroups((prev) => (prev.includes(name) ? prev : [...prev, name]));
+    const ok = await withErrorToast(async () => { await api.addDebtGroup(name, color); return true; }, 'criar grupo');
+    if (ok) {
+      setDebtGroups((prev) => (prev.includes(name) ? prev : [...prev, name]));
+      setDebtGroupColors((prev) => ({ ...prev, [name]: color }));
+    }
   }, [debtGroups, withErrorToast]);
 
-  const editDebtGroup = useCallback(async (oldName: string, newName: string) => {
-    const ok = await withErrorToast(async () => { await api.renameDebtGroup(oldName, newName); return true; }, 'renomear grupo');
+  const editDebtGroup = useCallback(async (oldName: string, newName: string, color: string) => {
+    const ok = await withErrorToast(async () => { await api.renameDebtGroup(oldName, newName, color); return true; }, 'atualizar grupo');
     if (ok) {
       setDebtGroups((prev) => prev.map((g) => (g === oldName ? newName : g)));
-      setExpenses((prev) => prev.map((e) => (e.groupName === oldName ? { ...e, groupName: newName } : e)));
+      setDebtGroupColors((prev) => { const next = { ...prev }; delete next[oldName]; next[newName] = color; return next; });
+      if (oldName !== newName) setExpenses((prev) => prev.map((e) => (e.groupName === oldName ? { ...e, groupName: newName } : e)));
     }
   }, [withErrorToast]);
 
@@ -410,8 +448,29 @@ export function useFinances() {
     const ok = await withErrorToast(async () => { await api.deleteDebtGroup(name); return true; }, 'remover grupo');
     if (ok) {
       setDebtGroups((prev) => prev.filter((g) => g !== name));
+      setDebtGroupColors((prev) => { const next = { ...prev }; delete next[name]; return next; });
       setExpenses((prev) => prev.map((e) => (e.groupName === name ? { ...e, groupName: undefined } : e)));
     }
+  }, [withErrorToast]);
+
+  const wishlistPurchases = useMemo(
+    () => allWishlistPurchases.filter((purchase) => purchase.month === selectedMonth && purchase.year === selectedYear),
+    [allWishlistPurchases, selectedMonth, selectedYear],
+  );
+
+  const addWishlistPurchase = useCallback(async (purchase: Omit<WishlistPurchase, 'id' | 'createdAt'>) => {
+    const created = await withErrorToast(() => api.addWishlistPurchase(purchase), 'adicionar item � lista de compras');
+    if (created) setAllWishlistPurchases((prev) => [...prev, created]);
+  }, [withErrorToast]);
+
+  const updateWishlistPurchase = useCallback(async (purchase: WishlistPurchase) => {
+    const updated = await withErrorToast(() => api.updateWishlistPurchase(purchase), 'atualizar item da lista');
+    if (updated) setAllWishlistPurchases((prev) => prev.map((item) => item.id === purchase.id ? updated : item));
+  }, [withErrorToast]);
+
+  const deleteWishlistPurchase = useCallback(async (id: string) => {
+    const ok = await withErrorToast(async () => { await api.deleteWishlistPurchase(id); return true; }, 'remover item da lista');
+    if (ok) setAllWishlistPurchases((prev) => prev.filter((item) => item.id !== id));
   }, [withErrorToast]);
 
   const addCategory = useCallback(async (cat: ExpenseCategory) => {
@@ -574,7 +633,6 @@ export function useFinances() {
     expensesByDueDay,
     expensesByDueDateStatus,
     totalByDueDay,
-    expensesByType,
     upcomingDebtEndings,
     financialHealth,
 
@@ -593,6 +651,7 @@ export function useFinances() {
 
     // Debt groups
     debtGroups,
+    debtGroupColors,
     addDebtGroup,
     editDebtGroup,
     deleteDebtGroup,
@@ -612,6 +671,10 @@ export function useFinances() {
     addWishlistDebt,
     updateWishlistDebt,
     deleteWishlistDebt,
+    wishlistPurchases,
+    addWishlistPurchase,
+    updateWishlistPurchase,
+    deleteWishlistPurchase,
 
     // Copy
     hasDataInCurrentMonth,

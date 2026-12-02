@@ -1,21 +1,14 @@
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recharts';
-import { ExpenseType, expenseTypeLabels, expenseTypeColors } from '@/types/finance';
 import { useIsMobile } from '@/hooks/use-mobile';
 
-interface ExpensesByTypeChartProps {
-  data: Record<ExpenseType, number>;
+interface ExpensesByCategoryChartProps {
+  data: Array<{ name: string; value: number; color: string }>;
 }
 
-export function ExpensesByTypeChart({ data }: ExpensesByTypeChartProps) {
+export function ExpensesByCategoryChart({ data }: ExpensesByCategoryChartProps) {
   const isMobile = useIsMobile();
   
-  const chartData = Object.entries(data)
-    .filter(([_, value]) => value > 0)
-    .map(([type, value]) => ({
-      name: expenseTypeLabels[type as ExpenseType],
-      value,
-      color: expenseTypeColors[type as ExpenseType],
-    }));
+  const chartData = data.filter((item) => item.value > 0);
 
   const total = chartData.reduce((sum, item) => sum + item.value, 0);
 

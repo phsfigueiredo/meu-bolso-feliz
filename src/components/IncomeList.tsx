@@ -1,4 +1,4 @@
-import { Income, FamilyProfile, incomeTypeLabels } from '@/types/finance';
+import { Income, FamilyProfile, incomeTypeLabels, dueDayLabels } from '@/types/finance';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Trash2, TrendingUp, RefreshCw, Pencil } from 'lucide-react';
@@ -15,13 +15,14 @@ import {
 } from '@/components/ui/alert-dialog';
 
 interface IncomeListProps {
+  paymentDay: 15 | 20 | 30;
   incomes: Income[];
   profiles: FamilyProfile[];
   onDelete: (id: string) => void;
   onEdit: (income: Income) => void;
 }
 
-export function IncomeList({ incomes, profiles, onDelete, onEdit }: IncomeListProps) {
+export function IncomeList({ paymentDay, incomes, profiles, onDelete, onEdit }: IncomeListProps) {
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('pt-BR', {
       style: 'currency',
@@ -39,7 +40,7 @@ export function IncomeList({ incomes, profiles, onDelete, onEdit }: IncomeListPr
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg">
             <TrendingUp className="h-5 w-5 text-success" />
-            Receitas
+            {dueDayLabels[paymentDay]}
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -56,7 +57,7 @@ export function IncomeList({ incomes, profiles, onDelete, onEdit }: IncomeListPr
       <CardHeader className="flex flex-row items-center justify-between py-3 sm:py-4 px-4 sm:px-6">
         <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
           <TrendingUp className="h-4 w-4 sm:h-5 sm:w-5 text-success" />
-          Receitas
+          {dueDayLabels[paymentDay]}
         </CardTitle>
         <span className="text-base sm:text-lg font-bold text-success">{formatCurrency(totalIncome)}</span>
       </CardHeader>

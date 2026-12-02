@@ -138,6 +138,22 @@ export function FinancialHealthCard({ health, totalIncome, totalExpenses, balanc
                 <span className="text-muted-foreground">Gastos do mês</span>
                 <span className="font-medium">{brl(totalExpenses)}</span>
               </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Recebido pela data</span>
+                <span className="font-medium">{brl(health.incomeReceived)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Pago at� agora</span>
+                <span className="font-medium">{brl(health.paidExpenses)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Vencido sem pagar</span>
+                <span className="font-medium">{brl(health.overdueExpenses)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Saldo ap�s vencimentos</span>
+                <span className="font-semibold">{brl(health.balanceAfterDue)}</span>
+              </div>
               <div className="flex justify-between pt-1 border-t">
                 <span className="text-muted-foreground">Saldo</span>
                 <span className={cn(

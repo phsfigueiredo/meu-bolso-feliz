@@ -1,4 +1,4 @@
-import type { Expense, Income, FamilyProfile, ExpenseCategory, WishlistDebt } from '@/types/finance';
+import type { Expense, Income, FamilyProfile, ExpenseCategory, WishlistDebt, WishlistPurchase } from '@/types/finance';
 
 const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3001';
@@ -25,8 +25,10 @@ export interface FullState {
   incomes: Income[];
   expenses: Expense[];
   debtGroups: string[];
+  debtGroupColors?: Record<string, string>;
   categories?: ExpenseCategory[];
   wishlistDebts?: WishlistDebt[];
+  wishlistPurchases?: WishlistPurchase[];
   lastSaved: string | null;
 }
 
@@ -64,13 +66,13 @@ export const api = {
     req<void>(`/api/profiles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // Debt groups
-  addDebtGroup: (name: string) =>
-    req<{ name: string }>('/api/debt-groups', {
-      method: 'POST', body: JSON.stringify({ name }),
+  addDebtGroup: (name: string, color: string) =>
+    req<{ name: string; color: string }>('/api/debt-groups', {
+      method: 'POST', body: JSON.stringify({ name, color }),
     }),
-  renameDebtGroup: (oldName: string, newName: string) =>
-    req<{ name: string }>(`/api/debt-groups/${encodeURIComponent(oldName)}`, {
-      method: 'PUT', body: JSON.stringify({ name: newName }),
+  renameDebtGroup: (oldName: string, newName: string, color: string) =>
+    req<{ name: string; color: string }>(`/api/debt-groups/${encodeURIComponent(oldName)}`, {
+      method: 'PUT', body: JSON.stringify({ name: newName, color }),
     }),
   deleteDebtGroup: (name: string) =>
     req<void>(`/api/debt-groups/${encodeURIComponent(name)}`, { method: 'DELETE' }),
@@ -104,6 +106,13 @@ export const api = {
     }),
   deleteWishlistDebt: (id: string) =>
     req<void>(`/api/wishlist-debts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  addWishlistPurchase: (purchase: Omit<WishlistPurchase, 'id' | 'createdAt'>) =>
+    req<WishlistPurchase>('/api/wishlist-purchases', { method: 'POST', body: JSON.stringify(purchase) }),
+  updateWishlistPurchase: (purchase: WishlistPurchase) =>
+    req<WishlistPurchase>(`/api/wishlist-purchases/${encodeURIComponent(purchase.id)}`, { method: 'PUT', body: JSON.stringify(purchase) }),
+  deleteWishlistPurchase: (id: string) =>
+    req<void>(`/api/wishlist-purchases/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
 
 export const isApiOnline = async (): Promise<boolean> => {

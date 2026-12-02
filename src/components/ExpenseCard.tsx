@@ -1,8 +1,8 @@
-import { Expense, expenseTypeLabels, paymentMethodLabels } from '@/types/finance';
+import { Expense, paymentMethodLabels } from '@/types/finance';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CheckCircle, CreditCard, Home, GraduationCap, Banknote, Receipt, MoreHorizontal, Trash2, Pencil } from 'lucide-react';
+import { CheckCircle, Receipt, Trash2, Pencil } from 'lucide-react';
 import { DueSemaphore } from './DueSemaphore';
 import {
   DropdownMenu,
@@ -29,17 +29,10 @@ interface ExpenseCardProps {
   onEdit: (expense: Expense) => void;
 }
 
-const typeIcons = {
-  cartao_credito: CreditCard,
-  emprestimo: Banknote,
-  conta_fixa: Receipt,
-  aluguel: Home,
-  escola: GraduationCap,
-  outros: MoreHorizontal,
-};
+
 
 export function ExpenseCard({ expense, onToggleStatus, onDelete, onEdit }: ExpenseCardProps) {
-  const Icon = typeIcons[expense.type];
+  const Icon = Receipt;
   const isPaid = expense.status === 'pago';
 
   const formatCurrency = (value: number) => {
@@ -80,8 +73,14 @@ export function ExpenseCard({ expense, onToggleStatus, onDelete, onEdit }: Expen
               )}
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {expenseTypeLabels[expense.type]} • Dia {expense.dueDay}
-              {expense.category && (
+              • Dia {expense.dueDay}{expense.paymentType === 'unico' && ' \u2022 Pagamento \u00fanico'}
+              {expense.groupName && (
+              <>
+                {' \u2022 '}
+                <span className="font-medium">{expense.groupName}</span>
+              </>
+            )}
+            {expense.category && (
                 <>
                   {' • '}
                   <span className="font-medium">{expense.category}</span>
@@ -188,8 +187,14 @@ export function ExpenseCard({ expense, onToggleStatus, onDelete, onEdit }: Expen
             )}
           </div>
           <p className="text-sm text-muted-foreground">
-            {expenseTypeLabels[expense.type]} • Vence dia {expense.dueDay}
+            • Vence dia {expense.dueDay}{expense.paymentType === 'unico' && ' \u2022 Pagamento \u00fanico'}
             {expense.paymentMethod && ` • ${paymentMethodLabels[expense.paymentMethod]}`}
+            {expense.groupName && (
+              <>
+                {' \u2022 '}
+                <span className="font-medium">{expense.groupName}</span>
+              </>
+            )}
             {expense.category && (
               <>
                 {' • '}
